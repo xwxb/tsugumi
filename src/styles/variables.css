@@ -1,0 +1,61 @@
+/**
+ * Tsugumi v2 Design Tokens
+ * 默认基准：若叶绿（Wakaba Daylight，H=95° 暖调春芽若葉色）
+ * 运行时由 `tsugumiStore.themeStyleVars` 在 `#tsu-app-root` 上实时注入双轨表面色阶。
+ */
+
+:host(#tsugumi),
+:root {
+  --tsu-font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif;
+  --tsu-font-jp: "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", var(--tsu-font-sans);
+  --tsu-font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Consolas, monospace;
+
+  /* 首页全局默认色阶（若叶绿 Wakaba） */
+  --tsu-hue: 95;
+  --tsu-primary: hsl(95, 35%, 43%);
+  --tsu-primary-soft: hsl(95, 39%, 92.5%);
+  --tsu-primary-ink: hsl(95, 41%, 29%);
+  --tsu-bg: hsl(95, 18%, 96.8%);
+  --tsu-surface: #ffffff;
+  --tsu-surface-subtle: hsl(95, 16%, 93%);
+  --tsu-surface-hover: hsl(95, 18%, 89.5%);
+  --tsu-text-1: hsl(95, 14%, 13%);
+  --tsu-text-2: hsl(95, 9%, 37%);
+  --tsu-text-3: hsl(95, 7%, 56%);
+  --tsu-border: hsla(95, 20%, 20%, 0.075);
+  --tsu-shadow-sm: 0 4px 18px -4px hsla(95, 24%, 16%, 0.06);
+  --tsu-shadow-lg: 0 20px 44px -12px hsla(95, 28%, 16%, 0.13);
+
+  /* 条目页 MD3 柔和种子色阶 */
+  --md-h: 95;
+  --md-s: 35%;
+  --md-surface: hsl(95, 30%, 95.4%);
+  --md-surface-tray: hsl(95, 26%, 91.2%);
+  --md-surface-bright: #ffffff;
+  --md-surface-low: hsl(95, 25%, 93.2%);
+  --md-surface-high: hsl(95, 26%, 88.8%);
+  --md-secondary-container: hsl(95, 45%, 86.5%);
+  --md-on-secondary: hsl(95, 49%, 18%);
+  --md-primary: hsl(95, 47%, 35%);
+  --md-on-primary: #ffffff;
+  --md-on-surface: hsl(95, 28%, 12.5%);
+  --md-on-surface-variant: hsl(95, 14%, 39%);
+  --md-outline: hsla(95, 24%, 22%, 0.09);
+  --md-poster-glow: hsla(95, 45%, 36%, 0.24);
+
+  /* 语义状态色 */
+  --tsu-ep-queue: hsl(206, 72%, 52%);
+  --tsu-ep-drop: hsl(220, 9%, 60%);
+  --tsu-star-gold: hsl(38, 86%, 52%);
+
+  /* 几何与缓动 */
+  --radius-xl: 22px;
+  --radius-lg: 16px;
+  --radius-md: 11px;
+  --radius-sm: 8px;
+  --radius-tile: 6px;
+  --radius-pill: 999px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.48, 0.64, 1);
+}

@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+extension/
+extension.zip
+tsugumi-*.zip
+dist/
+
+# Local dev mock assets (covers fetched privately, not for distribution)
+preview/covers/*
+!preview/covers/.gitkeep
+!preview/covers/README.md
+
+# Archived versions, reference repos, prototypes & internal notes
+archive/
+ref_prjs/
+inloop-docs/
+prototypes/
+DESIGN.md
+
+# Editor, AI workspace & OS files
+.cursor/
+.claude/
+.agents/
+.vscode/
+.idea/
+.DS_Store
+
+# Logs & local env
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.env
+.env.*

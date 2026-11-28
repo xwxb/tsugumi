@@ -1,0 +1,428 @@
+<script setup lang="ts">
+/**
+ * 通用 Bangumi 贴贴反应胶囊条与 12 枚表情弹出选择器 (`TopicLikeBar.vue`)
+ *
+ * 设计目的：
+ * 1. 复刻并增强原站 `likes_grid` 的交互：点击任意反应遵循单楼层单人互斥，贴上瞬间触发果冻回弹 + 环状波纹 + 彩色粒子绽放特效；
+ * 2. 支持在任意贴贴目标（主楼、主回复楼层、楼中楼子回复）上点击 `+ 贴贴` 展开 12 枚官方电视娘反应面板，即使该楼尚无人贴过也能抢首贴。
+ */
+import { SmilePlus } from 'lucide-vue-next'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { BANGUMI_LIKE_REACTIONS } from '~/parsers/topicParser'
+import { useTsugumiStore } from '~/stores/tsugumiStore'
+import type { TopicLikeReaction, TopicLikeTarget } from '~/types/bangumi'
+import { normalizeBgmAssetUrl } from '~/utils/url'
+
+const props = withDefaults(
+  defineProps<{
+    likes: TopicLikeReaction[]
+    likeTarget?: TopicLikeTarget | null
+    size?: 'md' | 'sm' | 'lg'
+    allowAdd?: boolean
+  }>(),
+  {
+    likeTarget: null,
+    size: 'md',
+    allowAdd: true,
+  },
+)
+
+const store = useTsugumiStore()
+const pickerOpen = ref(false)
+const rootRef = ref<HTMLElement | null>(null)
+// 每次贴上递增脉冲计数，确保取消再重贴同一枚表情时 CSS 动画仍可重新触发
+const pulseTickMap = ref<Record<string, number>>({})
+
+const canOpenPicker = computed(() => {
+  if (!props.allowAdd)
+    return false
+  if (store.isDevMock)
+    return Boolean(props.likeTarget || props.likes.length > 0)
+  return Boolean(store.activeUser.isLoggedIn && props.likeTarget?.type && props.likeTarget?.mainId)
+})
+
+const selectedValue = computed(() => {
+  return props.likes.find(l => l.selected)?.value || ''
+})
+
+function emojiUrl(emojiCode: string): string {
+  return normalizeBgmAssetUrl(`/img/smiles/tv/${emojiCode}.gif`)
+}
+
+function triggerReaction(value: string) {
+  const existing = props.likes.find(l => l.value === value)
+  const willSelect = !existing?.selected
+  if (willSelect) {
+    pulseTickMap.value[value] = (pulseTickMap.value[value] || 0) + 1
+  }
+  pickerOpen.value = false
+  store.toggleFloorLike(props.likes, value, props.likeTarget)
+}
+
+function onDocPointerDown(e: MouseEvent) {
+  if (!pickerOpen.value)
+    return
+  const path = typeof e.composedPath === 'function' ? e.composedPath() : []
+  if (rootRef.value && (path.includes(rootRef.value) || rootRef.value.contains(e.target as Node)))
+    return
+  pickerOpen.value = false
+}
+
+onMounted(() => {
+  document.addEventListener('pointerdown', onDocPointerDown, true)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', onDocPointerDown, true)
+})
+</script>
+
+<template>
+  <div
+    v-if="likes.length > 0 || canOpenPicker"
+    ref="rootRef"
+    class="tsu-likes-bar"
+    :class="[`is-${size}`, { 'is-picker-open': pickerOpen }]"
+  >
+    <button
+      v-for="lk in likes"
+      :key="lk.value"
+      type="button"
+      class="like-pill tsu-tabular"
+      :class="{
+        'is-selected': lk.selected,
+        'is-live-selected': lk.liveSelected,
+      }"
+      :title="lk.usersText ? `${lk.usersText} 贴了该表情` : ''"
+      @click="triggerReaction(lk.value)"
+    >
+      <span
+        :key="`${lk.value}-${pulseTickMap[lk.value] || 0}`"
+        class="like-emoji-fx"
+      >
+        <img :src="emojiUrl(lk.emoji)" alt="" class="like-emoji">
+      </span>
+      <span class="like-num">{{ lk.total }}</span>
+    </button>
+
+    <!-- 新增/切换贴贴表情入口 -->
+    <div v-if="canOpenPicker" class="like-picker-anchor">
+      <button
+        type="button"
+        class="like-add-btn"
+        :class="{ 'is-active': pickerOpen, 'is-ghost': likes.length === 0 }"
+        title="贴个表情"
+        @click.stop="pickerOpen = !pickerOpen"
+      >
+        <SmilePlus :size="size === 'sm' ? 12 : 13" />
+        <span v-if="likes.length === 0">贴贴</span>
+      </button>
+
+      <div v-if="pickerOpen" class="like-Reaction-popover" @click.stop>
+        <button
+          v-for="rc in BANGUMI_LIKE_REACTIONS"
+          :key="rc.value"
+          type="button"
+          class="reaction-cell"
+          :class="{ 'is-current': selectedValue === rc.value }"
+          @click="triggerReaction(rc.value)"
+        >
+          <img :src="emojiUrl(rc.emoji)" alt="">
+        </button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.tsu-likes-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.tsu-likes-bar.is-lg {
+  gap: 7px;
+  padding-top: 4px;
+}
+
+.like-pill {
+  position: relative;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-surface-subtle);
+  border: 1px solid var(--tsu-border);
+  font-size: 11.5px;
+  font-weight: 660;
+  color: var(--tsu-text-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow: visible;
+  transition:
+    transform 0.16s var(--ease-spring),
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.tsu-likes-bar.is-sm .like-pill {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 11px;
+  gap: 4px;
+}
+
+.tsu-likes-bar.is-lg .like-pill {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.like-pill:hover {
+  border-color: color-mix(in srgb, var(--tsu-primary) 55%, var(--tsu-border));
+  background: color-mix(in srgb, var(--tsu-primary-soft) 60%, var(--tsu-surface));
+  color: var(--tsu-text-1);
+}
+
+.like-pill:active {
+  transform: scale(0.93);
+}
+
+.like-pill.is-selected {
+  background: var(--tsu-primary-soft);
+  border-color: var(--tsu-primary);
+  color: var(--tsu-primary-ink);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tsu-primary) 22%, transparent);
+}
+
+.like-emoji-fx {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  z-index: 1;
+}
+
+.like-emoji {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  display: block;
+}
+
+.tsu-likes-bar.is-sm .like-emoji {
+  width: 14px;
+  height: 14px;
+}
+
+.tsu-likes-bar.is-lg .like-emoji {
+  width: 17px;
+  height: 17px;
+}
+
+/* 复刻原站 live_selected 果冻弹跳 + 环状气泡扩散 + 14 粒彩屑飞散动效 */
+.like-pill.is-live-selected {
+  animation: tsu-like-pill-pop 0.48s cubic-bezier(0.17, 1.2, 0.32, 1.2);
+}
+
+.like-pill.is-live-selected .like-emoji-fx {
+  animation: tsu-like-heart-bounce 0.85s cubic-bezier(0.17, 0.89, 0.32, 2.2);
+}
+
+.like-pill.is-live-selected .like-emoji-fx::before,
+.like-pill.is-live-selected .like-emoji-fx::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.like-pill.is-live-selected .like-emoji-fx::before {
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  margin: -18px 0 0 -18px;
+  border: 18px solid #f09199;
+  transform: scale(0);
+  animation: tsu-like-bubble 0.72s cubic-bezier(0.21, 0.61, 0.35, 1) forwards;
+}
+
+.like-pill.is-live-selected .like-emoji-fx::after {
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  opacity: 0;
+  animation: tsu-like-particles 0.78s cubic-bezier(0.21, 0.61, 0.35, 1) forwards;
+}
+
+@keyframes tsu-like-pill-pop {
+  0% { transform: scale(0.86); }
+  55% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+
+@keyframes tsu-like-heart-bounce {
+  0% { transform: scale(0.25); }
+  45% { transform: scale(1.38); }
+  75% { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+
+@keyframes tsu-like-bubble {
+  0% {
+    transform: scale(0);
+    border-width: 18px;
+    border-color: #f09199;
+    opacity: 0.95;
+  }
+  45% {
+    transform: scale(1);
+    border-width: 3px;
+    border-color: #f09199;
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(1.22);
+    border-width: 0;
+    border-color: var(--tsu-primary);
+    opacity: 0;
+  }
+}
+
+@keyframes tsu-like-particles {
+  0%, 15% {
+    opacity: 0;
+    box-shadow:
+      0 -8px 0 0 #ff8080,
+      7px -6px 0 0 #ffed80,
+      9px 2px 0 0 #a4ff80,
+      5px 8px 0 0 #80ffc8,
+      -5px 8px 0 0 #80c8ff,
+      -9px 2px 0 0 #a480ff,
+      -7px -6px 0 0 #ff80ed;
+  }
+  32% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    box-shadow:
+      3px -24px 0 -1px #ff8080,
+      -4px -21px 0 -1px #ffed80,
+      20px -13px 0 -1px #ffed80,
+      15px -16px 0 -1px #a4ff80,
+      23px 8px 0 -1px #a4ff80,
+      20px 2px 0 -1px #80ffc8,
+      8px 22px 0 -1px #80ffc8,
+      12px 17px 0 -1px #80c8ff,
+      -13px 20px 0 -1px #80c8ff,
+      -7px 19px 0 -1px #a480ff,
+      -23px 3px 0 -1px #a480ff,
+      -19px 8px 0 -1px #ff80ed,
+      -17px -17px 0 -1px #ff80ed,
+      -18px -11px 0 -1px #ff8080;
+  }
+}
+
+/* + 贴贴按钮与弹出反应盘 */
+.like-picker-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.like-add-btn {
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  border: 1px dashed var(--tsu-border);
+  background: transparent;
+  color: var(--tsu-text-3);
+  font-size: 11px;
+  font-weight: 620;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0.72;
+  transition: opacity 0.16s ease, background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.tsu-likes-bar.is-sm .like-add-btn {
+  height: 20px;
+  padding: 0 6px;
+}
+
+.like-add-btn.is-ghost {
+  opacity: 0.55;
+  border-style: solid;
+  border-color: transparent;
+}
+
+.like-add-btn:hover,
+.like-add-btn.is-active {
+  opacity: 1;
+  border-style: solid;
+  border-color: var(--tsu-primary);
+  background: var(--tsu-primary-soft);
+  color: var(--tsu-primary-ink);
+}
+
+.like-Reaction-popover {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  padding: 6px;
+  border-radius: var(--radius-lg);
+  background: var(--tsu-surface);
+  border: 1px solid var(--tsu-border);
+  box-shadow: var(--tsu-shadow-lg);
+  display: grid;
+  grid-template-columns: repeat(6, 30px);
+  gap: 3px;
+  animation: tsu-popover-in 0.16s var(--ease-out);
+}
+
+@keyframes tsu-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.reaction-cell {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  transition: transform 0.14s var(--ease-spring), background-color 0.14s ease;
+}
+
+.reaction-cell:hover {
+  background: var(--tsu-surface-subtle);
+  transform: scale(1.18);
+}
+
+.reaction-cell.is-current {
+  background: var(--tsu-primary-soft);
+  box-shadow: inset 0 0 0 1px var(--tsu-primary);
+}
+
+.reaction-cell img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+</style>

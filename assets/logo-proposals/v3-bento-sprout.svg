@@ -1,0 +1,214 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 850 220" width="850" height="220" fill="none">
+  <defs>
+    <!-- 徽章主体鲜活浅绿渐变 -->
+    <linearGradient id="tsu3-badge" x1="42" y1="48" x2="178" y2="184" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9EF082" />
+      <stop offset="50%" stop-color="#4CC26D" />
+      <stop offset="100%" stop-color="#217959" />
+    </linearGradient>
+
+    <!-- 徽章顶部微玻璃高光 -->
+    <linearGradient id="tsu3-gloss" x1="60" y1="52" x2="140" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+
+    <!-- 字标饱满流体浅绿渐变 -->
+    <linearGradient id="tsu3-word" x1="220" y1="54" x2="790" y2="188" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9BEFA0" />
+      <stop offset="28%" stop-color="#6FE079" />
+      <stop offset="68%" stop-color="#42B868" />
+      <stop offset="100%" stop-color="#227C5B" />
+    </linearGradient>
+
+    <!-- 嫩芽高光亮绿渐变 -->
+    <linearGradient id="tsu3-leaf" x1="0" y1="20" x2="0" y2="95" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#DDFD96" />
+      <stop offset="100%" stop-color="#62D46E" />
+    </linearGradient>
+  </defs>
+
+  <!-- ==================== 左侧超椭圆发芽小电视 2x2 追番积木徽章 ==================== -->
+  <g transform="rotate(-4 112 118)">
+    <!-- 左天线 -->
+    <path
+      d="M 98 54 L 83 32"
+      stroke="url(#tsu3-badge)"
+      stroke-width="8"
+      stroke-linecap="round"
+    />
+    <circle cx="81" cy="29" r="6.5" fill="url(#tsu3-leaf)" />
+
+    <!-- 右天线化作饱满若叶芽 -->
+    <path
+      d="M 122 54 Q 128 40, 138 33"
+      stroke="url(#tsu3-badge)"
+      stroke-width="7.5"
+      stroke-linecap="round"
+    />
+    <path
+      fill="url(#tsu3-leaf)"
+      d="
+        M 130 40
+        C 131 22, 146 14, 163 19
+        C 159 35, 146 44, 130 40
+        Z
+      "
+    />
+
+    <!-- 超椭圆小电视外框（延续原 icon-128 基因并赋予立体渐变） -->
+    <rect x="44" y="50" width="136" height="132" rx="38" fill="url(#tsu3-badge)" />
+    <!-- 顶部柔光边缘 -->
+    <path
+      d="M 82 54 H 142 A 34 34 0 0 1 176 88 V 102 C 148 84, 96 82, 48 96 V 88 A 34 34 0 0 1 82 54 Z"
+      fill="url(#tsu3-gloss)"
+    />
+
+    <!-- 内部 2x2 追番点格子矩阵（3格温润和纸白 + 1格点亮春芽绿播放格） -->
+    <rect x="68" y="73" width="39" height="39" rx="11" fill="#F5FAF2" />
+    <rect x="117" y="73" width="39" height="39" rx="11" fill="#F5FAF2" />
+    <rect x="68" y="122" width="39" height="39" rx="11" fill="#F5FAF2" />
+    <rect x="117" y="122" width="39" height="39" rx="11" fill="url(#tsu3-leaf)" />
+    <!-- 第4格内置播放小三角（代表正在追番 +1） -->
+    <path
+      d="M 132 135.5 L 144 141.5 L 132 147.5 Z"
+      fill="#1F7154"
+      stroke="#1F7154"
+      stroke-width="2.5"
+      stroke-linejoin="round"
+    />
+  </g>
+
+  <!-- ==================== 右侧现代流体圆体小写字标 tsugumi ==================== -->
+  <g>
+    <!-- t：圆润弯钩底脚 -->
+    <path
+      d="
+        M 244 58
+        V 136
+        A 20 20 0 0 0 264 156
+        H 272
+        M 224 90
+        H 270
+      "
+      stroke="url(#tsu3-word)"
+      stroke-width="22"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+
+    <!-- s：紧凑Q弹几何曲线 -->
+    <path
+      d="
+        M 343 99
+        C 336 90, 323 88, 311 91
+        C 299 94, 296 105, 305 113
+        C 313 119, 329 122, 339 128
+        C 350 135, 348 150, 335 155
+        C 322 160, 305 158, 295 148
+      "
+      stroke="url(#tsu3-word)"
+      stroke-width="22"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+
+    <!-- u #1 -->
+    <path
+      d="
+        M 376 90
+        V 130
+        A 27 26 0 0 0 430 130
+        V 90
+        M 430 126
+        V 156
+      "
+      stroke="url(#tsu3-word)"
+      stroke-width="22"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+
+    <!-- g：饱满圆环 + 微笑下弯钩 -->
+    <circle
+      cx="492"
+      cy="122"
+      r="29"
+      stroke="url(#tsu3-word)"
+      stroke-width="22"
+    />
+    <path
+      d="
+        M 521 90
+        V 160
+        C 521 182, 506 195, 485 195
+        C 474 195, 464 192, 457 186
+      "
+      stroke="url(#tsu3-word)"
+      stroke-width="22"
+      stroke-linecap="round"
+    />
+
+    <!-- u #2 -->
+    <path
+      d="
+        M 558 90
+        V 130
+        A 27 26 0 0 0 612 130
+        V 90
+        M 612 126
+        V 156
+      "
+      stroke="url(#tsu3-word)"
+      stroke-width="22"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+
+    <!-- m：饱满双拱 -->
+    <path
+      d="
+        M 648 156
+        V 90
+        M 648 114
+        A 24 24 0 0 1 696 114
+        V 156
+        M 696 114
+        A 24 24 0 0 1 744 114
+        V 156
+      "
+      stroke="url(#tsu3-word)"
+      stroke-width="22"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+
+    <!-- i：饱满胶囊短竖 + 对称双叶若芽（Wakaba 双葉） -->
+    <path
+      d="M 782 94 V 156"
+      stroke="url(#tsu3-word)"
+      stroke-width="22"
+      stroke-linecap="round"
+    />
+    <!-- 左芽片 -->
+    <path
+      fill="url(#tsu3-leaf)"
+      d="
+        M 781 73
+        C 764 71, 755 58, 759 44
+        C 773 45, 783 57, 781 73
+        Z
+      "
+    />
+    <!-- 右芽片 -->
+    <path
+      fill="url(#tsu3-leaf)"
+      d="
+        M 783 73
+        C 783 56, 795 43, 811 45
+        C 812 60, 800 72, 783 73
+        Z
+      "
+    />
+  </g>
+</svg>

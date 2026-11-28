@@ -1,0 +1,1115 @@
+<script setup lang="ts">
+/**
+ * 通用 Bangumi 楼层讨论与楼中楼组件 (`CommentThreadPanel.vue`)
+ *
+ * 供 P3 四大讨论/日志页 (`TopicView`) 与 P2 角色/人物页 (`MonoView`) 共用：
+ * - 支持「全部 / 只看楼主(作者)」过滤、正倒序切换、页内楼层关键词即时检索，以及 `#post_<id>` 提醒锚点直达高亮；
+ * - 完整渲染 `楼主` 标识、`(bgm38)` 电视娘表情、`.tsu-text-mask` 点击/悬停防剧透黑幕、`贴贴` 反应胶囊；
+ * - 楼中楼超过 5 条时自动折叠中部对话（「前 3 + 展开其余 N 条 + 末 1」），避免百层水楼刷屏；
+ * - 支持任意楼层/楼中楼内联回复与底部快捷回帖（内置常用电视娘表情面板）。
+ */
+import {
+  ArrowDownUp,
+  ChevronDown,
+  Loader2,
+  MessageSquare,
+  Reply,
+  Search,
+  Send,
+  Smile,
+  X,
+} from 'lucide-vue-next'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import TopicLikeBar from '~/components/TopicLikeBar.vue'
+import { useTsugumiStore } from '~/stores/tsugumiStore'
+import type {
+  TopicCommentFloor,
+  TopicReplyFormState,
+  TopicReplyTargetMeta,
+  TopicSubReply,
+} from '~/types/bangumi'
+import { normalizeBgmAssetUrl } from '~/utils/url'
+
+const props = withDefaults(
+  defineProps<{
+    scope: 'topic' | 'mono'
+    pageUrl: string
+    floors: TopicCommentFloor[]
+    replyForm: TopicReplyFormState
+    opLabel?: string
+    title?: string
+  }>(),
+  {
+    opLabel: '楼主',
+    title: '讨论楼层',
+  },
+)
+
+const store = useTsugumiStore()
+
+// 过滤与排序状态
+const filterMode = ref<'all' | 'op'>('all')
+const sortDesc = ref(false)
+const keyword = ref('')
+const highlightedFloorId = ref('')
+const expandedSubMap = reactive<Record<string, boolean>>({})
+const revealedMaskSet = reactive<Record<string, boolean>>({})
+
+// 主回帖与内联楼中楼回复状态
+const mainDraft = ref('')
+const mainSubmitting = ref(false)
+const showMainStickers = ref(false)
+
+const activeSubTarget = ref<{ floorId: string, meta: TopicReplyTargetMeta } | null>(null)
+const subDraft = ref('')
+const subSubmitting = ref(false)
+const showSubStickers = ref(false)
+
+// 常用 Bangumi 电视娘表情 (bgm24..bgm46 对应 /img/smiles/tv/01..23.gif)
+const TV_STICKERS = [
+  { code: '(bgm38)', tv: '15' },
+  { code: '(bgm24)', tv: '01' },
+  { code: '(bgm27)', tv: '04' },
+  { code: '(bgm28)', tv: '05' },
+  { code: '(bgm32)', tv: '09' },
+  { code: '(bgm35)', tv: '12' },
+  { code: '(bgm41)', tv: '18' },
+  { code: '(bgm42)', tv: '19' },
+  { code: '(bgm44)', tv: '21' },
+  { code: '(bgm49)', tv: '26' },
+  { code: '(bgm65)', tv: '42' },
+  { code: '(bgm94)', tv: '71' },
+]
+
+watch(
+  () => props.pageUrl,
+  () => {
+    filterMode.value = 'all'
+    sortDesc.value = false
+    keyword.value = ''
+    highlightedFloorId.value = ''
+    activeSubTarget.value = null
+    subDraft.value = ''
+    for (const k of Object.keys(expandedSubMap)) delete expandedSubMap[k]
+  },
+)
+
+const totalReplyCount = computed(() => {
+  return props.floors.reduce((sum, f) => sum + 1 + f.subReplies.length, 0)
+})
+
+const hasOpFloors = computed(() => {
+  return props.floors.some(f => f.isOp || f.subReplies.some(s => s.isOp))
+})
+
+const displayedFloors = computed(() => {
+  const q = keyword.value.trim().toLowerCase()
+  let list = props.floors.filter((f) => {
+    if (filterMode.value === 'op') {
+      if (!f.isOp && !f.subReplies.some(s => s.isOp))
+        return false
+    }
+    if (!q)
+      return true
+    const inMain = f.plainText.toLowerCase().includes(q)
+      || f.user.name.toLowerCase().includes(q)
+      || f.floor.toLowerCase().includes(q)
+    if (inMain)
+      return true
+    return f.subReplies.some(
+      s => s.plainText.toLowerCase().includes(q) || s.user.name.toLowerCase().includes(q),
+    )
+  })
+
+  if (sortDesc.value) {
+    list = [...list].reverse()
+  }
+  return list
+})
+
+// 楼中楼智能折叠：超过 5 条且未手动展开时，展示前 3 条 + 折叠按钮 + 最后 1 条
+function getSubSlice(floor: TopicCommentFloor): {
+  head: TopicSubReply[]
+  hiddenCount: number
+  tail: TopicSubReply | null
+} {
+  const subs = floor.subReplies
+  if (subs.length <= 5 || expandedSubMap[floor.id] || keyword.value.trim()) {
+    return { head: subs, hiddenCount: 0, tail: null }
+  }
+  return {
+    head: subs.slice(0, 3),
+    hiddenCount: subs.length - 4,
+    tail: subs[subs.length - 1],
+  }
+}
+
+function jumpToPostHashIfPresent() {
+  if (typeof window === 'undefined')
+    return
+  const m = (window.location.hash || '').match(/^#post_(\d+)$/)
+  if (!m)
+    return
+  const postId = m[1]
+  const parentFloor = props.floors.find(
+    f => f.id === postId || f.subReplies.some(s => s.id === postId),
+  )
+  if (!parentFloor)
+    return
+  if (parentFloor.id !== postId) {
+    expandedSubMap[parentFloor.id] = true
+  }
+  filterMode.value = 'all'
+  highlightedFloorId.value = parentFloor.id
+  nextTick(() => {
+    requestAnimationFrame(() => {
+      const rootNode = document.getElementById('tsugumi')?.shadowRoot || document
+      const el = rootNode.getElementById(`tsu-floor-${postId}`)
+        || rootNode.getElementById(`tsu-floor-${parentFloor.id}`)
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+  })
+  setTimeout(() => {
+    if (highlightedFloorId.value === parentFloor.id)
+      highlightedFloorId.value = ''
+  }, 2600)
+}
+
+onMounted(() => {
+  jumpToPostHashIfPresent()
+})
+
+watch(
+  () => props.floors.length,
+  () => {
+    jumpToPostHashIfPresent()
+  },
+)
+
+function emojiUrl(emojiCode: string): string {
+  return normalizeBgmAssetUrl(`/img/smiles/tv/${emojiCode}.gif`)
+}
+
+function onRichBodyClick(e: MouseEvent, key: string) {
+  const target = e.target as HTMLElement | null
+  if (target?.classList.contains('tsu-text-mask')) {
+    target.classList.toggle('is-revealed')
+    revealedMaskSet[key] = !revealedMaskSet[key]
+  }
+}
+
+function openSubReplyBox(floor: TopicCommentFloor, target?: TopicSubReply) {
+  const meta: TopicReplyTargetMeta = target?.replyMeta
+    || floor.replyMeta
+    || {
+      type: props.scope === 'mono' ? 'crt' : 'topic',
+      topicId: '0',
+      postId: floor.id,
+      subReplyId: target ? target.id : '0',
+      subReplyUid: '0',
+      postUid: '0',
+      subPostType: target ? 1 : 0,
+      authorName: target ? target.user.name : floor.user.name,
+      plainQuote: (target ? target.plainText : floor.plainText).slice(0, 80),
+    }
+
+  if (
+    activeSubTarget.value?.floorId === floor.id
+    && activeSubTarget.value.meta.authorName === meta.authorName
+    && activeSubTarget.value.meta.subReplyId === meta.subReplyId
+  ) {
+    activeSubTarget.value = null
+    return
+  }
+
+  activeSubTarget.value = { floorId: floor.id, meta }
+  subDraft.value = ''
+}
+
+function appendSticker(code: string, isSub: boolean) {
+  if (isSub)
+    subDraft.value = `${subDraft.value}${code}`
+  else
+    mainDraft.value = `${mainDraft.value}${code}`
+}
+
+async function handleMainSubmit() {
+  if (!mainDraft.value.trim() || mainSubmitting.value)
+    return
+  mainSubmitting.value = true
+  try {
+    await store.submitPageReply(props.scope, props.pageUrl, props.replyForm, mainDraft.value, null)
+    mainDraft.value = ''
+    showMainStickers.value = false
+  }
+  catch (err: any) {
+    store.pushToast(`回帖失败：${err?.message || '请稍后重试'}`, 'error')
+  }
+  finally {
+    mainSubmitting.value = false
+  }
+}
+
+async function handleSubSubmit() {
+  if (!activeSubTarget.value || !subDraft.value.trim() || subSubmitting.value)
+    return
+  subSubmitting.value = true
+  try {
+    const targetFloorId = activeSubTarget.value.floorId
+    await store.submitPageReply(
+      props.scope,
+      props.pageUrl,
+      props.replyForm,
+      subDraft.value,
+      activeSubTarget.value.meta,
+    )
+    expandedSubMap[targetFloorId] = true
+    subDraft.value = ''
+    activeSubTarget.value = null
+    showSubStickers.value = false
+  }
+  catch (err: any) {
+    store.pushToast(`回复失败：${err?.message || '请稍后重试'}`, 'error')
+  }
+  finally {
+    subSubmitting.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="tsu-thread-panel">
+    <!-- 1. 楼层筛选、排序与检索工具栏 -->
+    <div class="thread-toolbar">
+      <div class="tt-left">
+        <h2 class="tt-heading">
+          <MessageSquare :size="15" />
+          <span>{{ title }}</span>
+          <em class="tsu-tabular">{{ totalReplyCount }}</em>
+        </h2>
+
+        <div class="tt-pills">
+          <button
+            type="button"
+            class="tt-pill"
+            :class="{ 'is-active': filterMode === 'all' }"
+            @click="filterMode = 'all'"
+          >
+            全部
+          </button>
+          <button
+            v-if="hasOpFloors"
+            type="button"
+            class="tt-pill"
+            :class="{ 'is-active': filterMode === 'op' }"
+            @click="filterMode = 'op'"
+          >
+            只看{{ opLabel }}
+          </button>
+        </div>
+      </div>
+
+      <div class="tt-right">
+        <label v-if="floors.length > 2" class="tt-search">
+          <Search :size="13" />
+          <input
+            v-model="keyword"
+            name="tsugumi-thread-filter"
+            type="text"
+            placeholder="筛选楼层内容或用户..."
+          >
+          <button v-if="keyword" type="button" @click="keyword = ''">
+            <X :size="12" />
+          </button>
+        </label>
+
+        <button
+          v-if="floors.length > 1"
+          type="button"
+          class="tt-sort-btn tsu-pressable"
+          @click="sortDesc = !sortDesc"
+        >
+          <ArrowDownUp :size="13" />
+          <span>{{ sortDesc ? '最新在前' : '正序爬楼' }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 3. 楼层主体列表 -->
+    <div v-if="displayedFloors.length === 0" class="thread-empty">
+      {{ floors.length === 0 ? '暂无讨论回复，来抢下沙发吧' : '没有匹配当前筛选条件的楼层' }}
+    </div>
+
+    <div v-else class="floors-stack">
+      <article
+        v-for="fl in displayedFloors"
+        :id="`tsu-floor-${fl.id}`"
+        :key="fl.id"
+        class="floor-card"
+        :class="{ 'is-highlighted': highlightedFloorId === fl.id }"
+      >
+        <div class="floor-main">
+          <a :href="fl.user.url" class="floor-avatar-link">
+            <img v-if="fl.user.avatar" :src="fl.user.avatar" :alt="fl.user.name" loading="lazy">
+            <div v-else class="avatar-placeholder" />
+          </a>
+
+          <div class="floor-body">
+            <div class="floor-head">
+              <div class="fh-author">
+                <a :href="fl.user.url" class="author-name">{{ fl.user.name }}</a>
+                <span v-if="fl.isOp" class="op-badge">{{ opLabel }}</span>
+                <span v-if="fl.user.sign" class="author-sign">{{ fl.user.sign }}</span>
+              </div>
+
+              <div class="fh-meta tsu-tabular">
+                <span class="floor-num">{{ fl.floor }}</span>
+                <span v-if="fl.time" class="floor-time">{{ fl.time }}</span>
+                <button
+                  v-if="replyForm.canReply || store.isDevMock"
+                  type="button"
+                  class="floor-reply-btn"
+                  @click="openSubReplyBox(fl)"
+                >
+                  <Reply :size="12" />
+                  <span>回复</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 楼层富文本正文 -->
+            <div
+              class="rich-body"
+              @click="(e) => onRichBodyClick(e, fl.id)"
+              v-html="fl.contentHtml"
+            />
+
+            <!-- 贴贴反应胶囊条 -->
+            <TopicLikeBar
+              :likes="fl.likes"
+              :like-target="fl.likeTarget"
+              :allow-add="scope === 'topic'"
+            />
+
+            <!-- 楼中楼树（超过 5 条智能折叠中间层） -->
+            <div v-if="fl.subReplies.length > 0" class="sub-replies-tree">
+              <template v-for="sr in getSubSlice(fl).head" :key="sr.id">
+                <div :id="`tsu-floor-${sr.id}`" class="sub-reply-item">
+                  <a :href="sr.user.url" class="sub-avatar-link">
+                    <img v-if="sr.user.avatar" :src="sr.user.avatar" :alt="sr.user.name" loading="lazy">
+                    <div v-else class="avatar-placeholder mini" />
+                  </a>
+                  <div class="sub-content-wrap">
+                    <div class="sub-head">
+                      <a :href="sr.user.url" class="sub-author">{{ sr.user.name }}</a>
+                      <span v-if="sr.isOp" class="op-badge mini">{{ opLabel }}</span>
+                      <span class="sub-time tsu-tabular">{{ sr.floor }} · {{ sr.time }}</span>
+                      <button
+                        v-if="replyForm.canReply || store.isDevMock"
+                        type="button"
+                        class="sub-reply-trigger"
+                        @click="openSubReplyBox(fl, sr)"
+                      >
+                        回复
+                      </button>
+                    </div>
+                    <div
+                      class="rich-body is-sub"
+                      @click="(e) => onRichBodyClick(e, sr.id)"
+                      v-html="sr.contentHtml"
+                    />
+                    <TopicLikeBar
+                      :likes="sr.likes"
+                      :like-target="sr.likeTarget"
+                      size="sm"
+                      :allow-add="scope === 'topic'"
+                    />
+                  </div>
+                </div>
+              </template>
+
+              <!-- 折叠展开横条 -->
+              <button
+                v-if="getSubSlice(fl).hiddenCount > 0"
+                type="button"
+                class="expand-sub-btn"
+                @click="expandedSubMap[fl.id] = true"
+              >
+                <ChevronDown :size="13" />
+                <span>展开中间 {{ getSubSlice(fl).hiddenCount }} 条楼中楼对话</span>
+              </button>
+
+              <!-- 尾部最新一条楼中楼 -->
+              <div v-if="getSubSlice(fl).tail" :id="`tsu-floor-${getSubSlice(fl).tail!.id}`" class="sub-reply-item">
+                <a :href="getSubSlice(fl).tail!.user.url" class="sub-avatar-link">
+                  <img
+                    v-if="getSubSlice(fl).tail!.user.avatar"
+                    :src="getSubSlice(fl).tail!.user.avatar"
+                    :alt="getSubSlice(fl).tail!.user.name"
+                    loading="lazy"
+                  >
+                  <div v-else class="avatar-placeholder mini" />
+                </a>
+                <div class="sub-content-wrap">
+                  <div class="sub-head">
+                    <a :href="getSubSlice(fl).tail!.user.url" class="sub-author">
+                      {{ getSubSlice(fl).tail!.user.name }}
+                    </a>
+                    <span v-if="getSubSlice(fl).tail!.isOp" class="op-badge mini">{{ opLabel }}</span>
+                    <span class="sub-time tsu-tabular">
+                      {{ getSubSlice(fl).tail!.floor }} · {{ getSubSlice(fl).tail!.time }}
+                    </span>
+                    <button
+                      v-if="replyForm.canReply || store.isDevMock"
+                      type="button"
+                      class="sub-reply-trigger"
+                      @click="openSubReplyBox(fl, getSubSlice(fl).tail!)"
+                    >
+                      回复
+                    </button>
+                  </div>
+                  <div
+                    class="rich-body is-sub"
+                    @click="(e) => onRichBodyClick(e, getSubSlice(fl).tail!.id)"
+                    v-html="getSubSlice(fl).tail!.contentHtml"
+                  />
+                  <TopicLikeBar
+                    :likes="getSubSlice(fl).tail!.likes"
+                    :like-target="getSubSlice(fl).tail!.likeTarget"
+                    size="sm"
+                    :allow-add="scope === 'topic'"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <!-- 内联楼中楼回复框 -->
+            <div v-if="activeSubTarget?.floorId === fl.id" class="inline-sub-composer">
+              <div class="isc-head">
+                <span>回复 <strong>@{{ activeSubTarget.meta.authorName }}</strong></span>
+                <button type="button" @click="activeSubTarget = null">
+                  <X :size="13" />
+                </button>
+              </div>
+              <textarea
+                v-model="subDraft"
+                name="tsugumi-sub-reply"
+                rows="3"
+                placeholder="输入回复内容（⌘/Ctrl + Enter 发送）..."
+                @keydown.meta.enter.prevent="handleSubSubmit"
+                @keydown.ctrl.enter.prevent="handleSubSubmit"
+              />
+              <div class="composer-foot">
+                <div class="sticker-wrap">
+                  <button
+                    type="button"
+                    class="sticker-toggle"
+                    @click="showSubStickers = !showSubStickers"
+                  >
+                    <Smile :size="14" />
+                    <span>bgm表情</span>
+                  </button>
+                  <div v-if="showSubStickers" class="sticker-tray">
+                    <button
+                      v-for="st in TV_STICKERS"
+                      :key="st.code"
+                      type="button"
+                      class="sticker-cell"
+                      :title="st.code"
+                      @click="appendSticker(st.code, true)"
+                    >
+                      <img :src="emojiUrl(st.tv)" :alt="st.code">
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  class="send-btn tsu-pressable"
+                  :disabled="!subDraft.trim() || subSubmitting"
+                  @click="handleSubSubmit"
+                >
+                  <Loader2 v-if="subSubmitting" :size="13" class="spin" />
+                  <Send v-else :size="13" />
+                  <span>回复</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <!-- 4. 底部主回帖工作台 -->
+    <div
+      v-if="replyForm.canReply || store.isDevMock"
+      id="tsu-main-reply-box"
+      class="main-composer-card"
+    >
+      <div class="mc-head">
+        <strong>参与讨论</strong>
+        <small>支持 Bangumi BBCode 与 (bgm38) 表情语法，⌘/Ctrl + Enter 快捷发布</small>
+      </div>
+
+      <textarea
+        v-model="mainDraft"
+        name="tsugumi-main-reply"
+        rows="4"
+        placeholder="写下你的考据、观感或吐槽..."
+        @keydown.meta.enter.prevent="handleMainSubmit"
+        @keydown.ctrl.enter.prevent="handleMainSubmit"
+      />
+
+      <div class="composer-foot">
+        <div class="sticker-wrap">
+          <button
+            type="button"
+            class="sticker-toggle"
+            @click="showMainStickers = !showMainStickers"
+          >
+            <Smile :size="14" />
+            <span>电视娘表情</span>
+          </button>
+
+          <div v-if="showMainStickers" class="sticker-tray">
+            <button
+              v-for="st in TV_STICKERS"
+              :key="st.code"
+              type="button"
+              class="sticker-cell"
+              :title="st.code"
+              @click="appendSticker(st.code, false)"
+            >
+              <img :src="emojiUrl(st.tv)" :alt="st.code">
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="send-btn primary tsu-pressable"
+          :disabled="!mainDraft.trim() || mainSubmitting"
+          @click="handleMainSubmit"
+        >
+          <Loader2 v-if="mainSubmitting" :size="14" class="spin" />
+          <Send v-else :size="14" />
+          <span>加上去</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.tsu-thread-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* 1. 工具栏 */
+.thread-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--tsu-surface);
+  border: 1px solid var(--tsu-border);
+}
+
+.tt-left,
+.tt-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tt-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 740;
+}
+
+.tt-heading em {
+  font-style: normal;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-surface-subtle);
+  font-size: 11.5px;
+  color: var(--tsu-text-2);
+}
+
+.tt-pills {
+  display: inline-flex;
+  gap: 4px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-surface-subtle);
+}
+
+.tt-pill {
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 640;
+  color: var(--tsu-text-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tt-pill.is-active {
+  background: var(--tsu-primary);
+  color: #fff;
+}
+
+.tt-search {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-surface-subtle);
+  border: 1px solid var(--tsu-border);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--tsu-text-3);
+}
+
+.tt-search input {
+  width: 150px;
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 12px;
+  color: var(--tsu-text-1);
+}
+
+.tt-sort-btn {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-surface-subtle);
+  font-size: 12px;
+  font-weight: 620;
+  color: var(--tsu-text-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* 3. 楼层卡片 */
+.thread-empty {
+  padding: 36px 20px;
+  text-align: center;
+  border-radius: var(--radius-xl);
+  background: var(--tsu-surface);
+  border: 1px solid var(--tsu-border);
+  font-size: 13px;
+  color: var(--tsu-text-3);
+}
+
+.floors-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.floor-card {
+  padding: 15px 18px;
+  border-radius: var(--radius-xl);
+  background: var(--tsu-surface);
+  border: 1px solid var(--tsu-border);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.floor-card.is-highlighted {
+  border-color: var(--tsu-primary);
+  box-shadow: 0 0 0 2px var(--tsu-primary-soft);
+}
+
+.floor-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.floor-avatar-link {
+  flex-shrink: 0;
+}
+
+.floor-avatar-link img,
+.avatar-placeholder {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--tsu-surface-subtle);
+}
+
+.avatar-placeholder.mini {
+  width: 24px;
+  height: 24px;
+}
+
+.floor-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.floor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fh-author {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.author-name {
+  font-size: 13.5px;
+  font-weight: 720;
+  color: var(--tsu-text-1);
+}
+
+.author-name:hover,
+.sub-author:hover {
+  color: var(--tsu-primary-ink);
+}
+
+.op-badge {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-primary-soft);
+  color: var(--tsu-primary-ink);
+  font-size: 10.5px;
+  font-weight: 720;
+}
+
+.op-badge.mini {
+  padding: 0 5px;
+  font-size: 10px;
+}
+
+.author-sign {
+  font-size: 11.5px;
+  color: var(--tsu-text-3);
+  max-width: 280px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fh-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--tsu-text-3);
+}
+
+.floor-num {
+  font-weight: 680;
+}
+
+.floor-reply-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-surface-subtle);
+  color: var(--tsu-text-2);
+  font-size: 11.5px;
+}
+
+.floor-reply-btn:hover {
+  background: var(--tsu-primary-soft);
+  color: var(--tsu-primary-ink);
+}
+
+/* 富文本排版（表情、引用、黑幕、配图） */
+.rich-body {
+  font-size: 13.5px;
+  line-height: 1.68;
+  color: var(--tsu-text-1);
+  word-break: break-word;
+}
+
+.rich-body.is-sub {
+  font-size: 13px;
+  line-height: 1.58;
+}
+
+.rich-body :deep(a) {
+  color: var(--tsu-primary-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.rich-body :deep(.tsu-bgm-smile) {
+  display: inline-block;
+  vertical-align: text-bottom;
+  max-height: 28px;
+  margin: 0 2px;
+}
+
+.rich-body :deep(.tsu-rich-img) {
+  display: block;
+  max-width: min(100%, 540px);
+  max-height: 420px;
+  height: auto;
+  margin: 8px 0;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--tsu-border);
+}
+
+.rich-body :deep(.quote),
+.rich-body :deep(blockquote) {
+  margin: 6px 0;
+  padding: 7px 12px;
+  border-left: 3px solid var(--tsu-primary);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--tsu-surface-subtle);
+  font-size: 12.5px;
+  color: var(--tsu-text-2);
+}
+
+.rich-body :deep(.tsu-text-mask) {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--tsu-text-1);
+  color: transparent;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.rich-body :deep(.tsu-text-mask:hover),
+.rich-body :deep(.tsu-text-mask.is-revealed) {
+  background: var(--tsu-surface-subtle);
+  color: var(--tsu-text-1);
+}
+
+/* 楼中楼缩进树 */
+.sub-replies-tree {
+  margin-top: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--tsu-surface-subtle);
+  border-left: 2.5px solid color-mix(in srgb, var(--tsu-primary) 42%, var(--tsu-border));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sub-reply-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.sub-avatar-link img {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.sub-content-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sub-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.sub-author {
+  font-weight: 700;
+  color: var(--tsu-text-1);
+}
+
+.sub-time {
+  font-size: 11px;
+  color: var(--tsu-text-3);
+}
+
+.sub-reply-trigger {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--tsu-text-3);
+}
+
+.sub-reply-trigger:hover {
+  color: var(--tsu-primary-ink);
+}
+
+.expand-sub-btn {
+  padding: 5px 10px;
+  border-radius: var(--radius-md);
+  background: var(--tsu-surface);
+  border: 1px dashed var(--tsu-border);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--tsu-primary-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+/* 内联与主回复编辑器 */
+.inline-sub-composer,
+.main-composer-card {
+  padding: 12px 14px;
+  border-radius: var(--radius-xl);
+  background: var(--tsu-surface);
+  border: 1px solid var(--tsu-border);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.inline-sub-composer {
+  margin-top: 6px;
+  background: var(--tsu-surface-subtle);
+}
+
+.isc-head,
+.mc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+}
+
+.mc-head small {
+  font-size: 11.5px;
+  color: var(--tsu-text-3);
+}
+
+.inline-sub-composer textarea,
+.main-composer-card textarea {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  background: var(--tsu-bg);
+  border: 1px solid var(--tsu-border);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--tsu-text-1);
+  resize: vertical;
+  outline: none;
+}
+
+.inline-sub-composer textarea:focus,
+.main-composer-card textarea:focus {
+  border-color: var(--tsu-primary);
+}
+
+.composer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sticker-wrap {
+  position: relative;
+}
+
+.sticker-toggle {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-surface-subtle);
+  font-size: 12px;
+  color: var(--tsu-text-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sticker-tray {
+  position: absolute;
+  bottom: 36px;
+  left: 0;
+  z-index: 20;
+  padding: 8px;
+  border-radius: var(--radius-lg);
+  background: var(--tsu-surface);
+  border: 1px solid var(--tsu-border);
+  box-shadow: var(--tsu-shadow-lg);
+  display: grid;
+  grid-template-columns: repeat(6, 30px);
+  gap: 4px;
+}
+
+.sticker-cell {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+}
+
+.sticker-cell:hover {
+  background: var(--tsu-surface-subtle);
+}
+
+.sticker-cell img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+
+.send-btn {
+  height: 32px;
+  padding: 0 15px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-primary);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 680;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.send-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.spin {
+  animation: tsu-spin 0.9s linear infinite;
+}
+
+@keyframes tsu-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+</style>

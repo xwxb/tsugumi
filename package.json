@@ -1,0 +1,31 @@
+{
+  "name": "tsugumi-extension",
+  "displayName": "Tsugumi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Modern warm-glass UI/UX overhaul for Bangumi (bgm.tv / bangumi.tv / chii.in)",
+  "scripts": {
+    "dev": "vite",
+    "build": "bun scripts/prepare.ts && vite build --config vite.config.content.ts && vite build --config vite.config.bg.ts && bun scripts/check-size.ts",
+    "build:watch": "bun scripts/prepare.ts && vite build --config vite.config.content.ts --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "lucide-vue-next": "^0.564.0",
+    "pinia": "^3.0.3",
+    "vue": "^3.5.19"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.313",
+    "@types/node": "^24.3.0",
+    "@vitejs/plugin-vue": "^6.0.1",
+    "jsdom": "^26.1.0",
+    "typescript": "^5.9.2",
+    "unocss": "^66.5.0",
+    "vite": "^7.1.3",
+    "vitest": "^3.2.4",
+    "vue-tsc": "^3.0.6"
+  }
+}

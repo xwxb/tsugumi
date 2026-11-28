@@ -1,0 +1,231 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 220" width="860" height="220" fill="none">
+  <defs>
+    <!-- 晨风若叶斜向主渐变 -->
+    <linearGradient id="tsu2-main" x1="48" y1="32" x2="780" y2="188" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ACEF7E" />
+      <stop offset="46%" stop-color="#55C26B" />
+      <stop offset="100%" stop-color="#257B5D" />
+    </linearGradient>
+
+    <!-- 鸫鸟若叶羽翼亮色渐变 -->
+    <linearGradient id="tsu2-wing" x1="68" y1="74" x2="162" y2="156" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#DEFD9B" />
+      <stop offset="55%" stop-color="#86E676" />
+      <stop offset="100%" stop-color="#42B568" />
+    </linearGradient>
+
+    <!-- 底部春风托弧渐变 -->
+    <linearGradient id="tsu2-breeze" x1="36" y1="120" x2="200" y2="188" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#B8F486" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#2E8E66" stop-opacity="0.85" />
+    </linearGradient>
+  </defs>
+
+  <!-- ==================== 左侧独立图形徽标：春芽飞鸫 + 追番点格子 ==================== -->
+  <g>
+    <!-- 柔风新月托环 -->
+    <path
+      fill="url(#tsu2-breeze)"
+      d="
+        M 48 134
+        C 52 169, 84 194, 124 191
+        C 155 189, 181 171, 193 144
+        C 180 164, 155 177, 126 177
+        C 89 177, 60 156, 48 134
+        Z
+      "
+    />
+
+    <!-- 小鸫鸟（Tsugumi）极简几何剪影（眼睛镂空） -->
+    <path
+      fill="url(#tsu2-main)"
+      fill-rule="evenodd"
+      clip-rule="evenodd"
+      d="
+        M 34 102
+        L 76 113
+        C 91 95, 108 77, 125 65
+        C 136 57, 151 57, 161 65
+        L 182 64
+        L 168 77
+        C 172 96, 169 121, 155 139
+        C 139 159, 110 165, 84 152
+        C 73 146, 65 137, 61 126
+        L 42 121
+        L 49 111
+        Z
+        M 149 71
+        A 3.8 3.8 0 1 0 149 78.6
+        A 3.8 3.8 0 1 0 149 71
+        Z
+      "
+    />
+
+    <!-- 叠合在鸟身中央的若叶羽翼（带叶脉镂空） -->
+    <path
+      fill="url(#tsu2-wing)"
+      fill-rule="evenodd"
+      clip-rule="evenodd"
+      d="
+        M 74 134
+        C 80 104, 108 88, 145 92
+        C 141 124, 115 143, 74 134
+        Z
+        M 86 128
+        Q 112 117, 134 99
+        Q 110 112, 84 124
+        Z
+      "
+    />
+
+    <!-- 鸟喙前方飘起的 Bangumi 2x2 追番点格子微光阵列 -->
+    <g transform="translate(186, 36) rotate(-10)">
+      <rect x="0" y="0" width="11" height="11" rx="3" fill="url(#tsu2-main)" opacity="0.88" />
+      <rect x="15" y="0" width="11" height="11" rx="3" fill="url(#tsu2-wing)" />
+      <rect x="0" y="15" width="11" height="11" rx="3" fill="url(#tsu2-main)" opacity="0.88" />
+      <rect x="15" y="15" width="11" height="11" rx="3" fill="url(#tsu2-main)" opacity="0.62" />
+    </g>
+  </g>
+
+  <!-- ==================== 右侧温润日系人文曲线字标 Tsugumi ==================== -->
+  <g>
+    <!-- T：舒展微弧横梁 + 圆润主干 + 左端春芽小卷叶 -->
+    <path
+      d="M 244 64 Q 282 56, 320 64"
+      stroke="url(#tsu2-main)"
+      stroke-width="16.5"
+      stroke-linecap="round"
+    />
+    <path
+      d="M 282 60 L 282 156"
+      stroke="url(#tsu2-main)"
+      stroke-width="16.5"
+      stroke-linecap="round"
+    />
+    <path
+      fill="url(#tsu2-wing)"
+      d="
+        M 240 62
+        C 227 56, 222 44, 227 34
+        C 238 38, 244 49, 240 62
+        Z
+      "
+    />
+
+    <!-- s：流畅双弧人文曲线 -->
+    <path
+      d="
+        M 374 98
+        C 367 89, 355 87, 344 90
+        C 332 93, 328 104, 336 112
+        C 343 118, 358 121, 368 127
+        C 379 134, 378 148, 366 154
+        C 354 160, 338 158, 328 149
+      "
+      stroke="url(#tsu2-main)"
+      stroke-width="16"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+
+    <!-- u #1 -->
+    <path
+      d="
+        M 402 90
+        V 131
+        A 26 25 0 0 0 454 131
+        V 90
+      "
+      stroke="url(#tsu2-main)"
+      stroke-width="16"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M 454 128 V 156"
+      stroke="url(#tsu2-main)"
+      stroke-width="16"
+      stroke-linecap="round"
+    />
+
+    <!-- g：温润圆碗 + 优雅弯钩下延 -->
+    <ellipse
+      cx="508"
+      cy="122"
+      rx="26"
+      ry="32"
+      stroke="url(#tsu2-main)"
+      stroke-width="16"
+    />
+    <path
+      d="
+        M 534 90
+        V 162
+        C 534 182, 520 194, 501 194
+        C 491 194, 483 191, 477 186
+      "
+      stroke="url(#tsu2-main)"
+      stroke-width="16"
+      stroke-linecap="round"
+    />
+
+    <!-- u #2 -->
+    <path
+      d="
+        M 564 90
+        V 131
+        A 26 25 0 0 0 616 131
+        V 90
+      "
+      stroke="url(#tsu2-main)"
+      stroke-width="16"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M 616 128 V 156"
+      stroke="url(#tsu2-main)"
+      stroke-width="16"
+      stroke-linecap="round"
+    />
+
+    <!-- m：呼吸感双圆拱 -->
+    <path
+      d="
+        M 646 156
+        V 90
+        M 646 113
+        A 23 23 0 0 1 692 113
+        V 156
+        M 692 113
+        A 23 23 0 0 1 738 113
+        V 156
+      "
+      stroke="url(#tsu2-main)"
+      stroke-width="16"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+
+    <!-- i：圆润竖笔 + 倾侧若叶芽点 -->
+    <path
+      d="M 770 92 V 156"
+      stroke="url(#tsu2-main)"
+      stroke-width="16"
+      stroke-linecap="round"
+    />
+    <path
+      fill="url(#tsu2-wing)"
+      d="
+        M 763 72
+        C 761 56, 773 44, 790 46
+        C 789 62, 778 73, 763 72
+        Z
+      "
+    />
+
+    <!-- 右下轻巧的番组三连点缀（呼应日常番标题呼吸节奏） -->
+    <circle cx="798" cy="156" r="4.5" fill="url(#tsu2-wing)" />
+    <circle cx="814" cy="156" r="3.5" fill="url(#tsu2-main)" opacity="0.7" />
+  </g>
+</svg>

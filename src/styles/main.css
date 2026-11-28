@@ -1,0 +1,96 @@
+/**
+ * Tsugumi v2 核心画布、动效与稳定语义化 CSS 锚点
+ * 预设锚点供用户在设置中直接编写自定义 CSS 覆盖：
+ * `#tsu-app` · `.tsu-home` · `.tsu-subject` · `.tsu-watching` · `.tsu-widget`
+ */
+
+#tsu-app-root {
+  font-family: var(--tsu-font-sans);
+  font-size: 14px;
+  line-height: 1.55;
+  min-height: 100vh;
+  background: var(--tsu-bg);
+  color: var(--tsu-text-1);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.42s var(--ease-out), color 0.28s ease;
+}
+
+#tsu-app-root[data-view="subject"] {
+  background: var(--md-surface);
+  color: var(--md-on-surface);
+}
+
+#tsu-app {
+  padding: 20px 44px 72px;
+  max-width: 1440px;
+  margin: 0 auto;
+}
+
+/* 仅主页桌面保留左侧悬浮小胶囊的避让留白；其余独立路由全部采用对称居中版心 */
+#tsu-app-root[data-view="home"] #tsu-app {
+  padding: 36px 52px 76px 96px;
+}
+
+#tsu-app-root[data-view="rakuen"] #tsu-app {
+  padding: 16px 32px 24px;
+}
+
+@media (max-width: 960px) {
+  #tsu-app,
+  #tsu-app-root[data-view="home"] #tsu-app,
+  #tsu-app-root[data-view="rakuen"] #tsu-app {
+    padding: 16px 16px 92px;
+  }
+}
+
+.tsu-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.tsu-pressable {
+  transition: transform 0.16s var(--ease-spring), background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
+}
+
+.tsu-pressable:active {
+  transform: scale(0.96);
+}
+
+/* 跨视图无感切换动画 */
+.tsu-stage-fade-enter-active {
+  transition: opacity 0.26s var(--ease-out), transform 0.3s var(--ease-out);
+}
+
+.tsu-stage-fade-leave-active {
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.tsu-stage-fade-enter-from {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.tsu-stage-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+/* 细滚动条（用于固定高度的时间线与讨论帖挂件） */
+.tsu-scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--tsu-text-3) 35%, transparent) transparent;
+}
+
+.tsu-scroll-thin::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.tsu-scroll-thin::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--tsu-text-3) 32%, transparent);
+  border-radius: 999px;
+}
+
+.tsu-scroll-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
