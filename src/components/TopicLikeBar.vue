@@ -4,7 +4,7 @@
  *
  * 设计目的：
  * 1. 复刻并增强原站 `likes_grid` 的交互：点击任意反应遵循单楼层单人互斥，贴上瞬间触发果冻回弹 + 环状波纹 + 彩色粒子绽放特效；
- * 2. 将每个贴贴表情对应的贴贴人直接展开为可点击的轻量化用户名标签云，支持按阈值自动折叠（`等 N 人`）与展开/收起切换，并高亮当前登录用户；
+ * 2. 默认保持简洁胶囊形态，鼠标悬浮到某枚贴贴胶囊上时向右侧平滑展开贴贴人名单浮条，顺着向右移动即可点击任意用户直达个人时光机；
  * 3. 支持在任意贴贴目标（主楼、主回复楼层、楼中楼子回复）上点击 `+ 贴贴` 展开 12 枚官方电视娘反应面板，即使该楼尚无人贴过也能抢首贴。
  */
 import { SmilePlus } from 'lucide-vue-next'
@@ -33,14 +33,11 @@ const pickerOpen = ref(false)
 const rootRef = ref<HTMLElement | null>(null)
 // 每次贴上递增脉冲计数，确保取消再重贴同一枚表情时 CSS 动画仍可重新触发
 const pulseTickMap = ref<Record<string, number>>({})
-// 记录每个表情值（value）的用户名列表是否处于展开态
+const hoveredValue = ref('')
 const expandedMap = ref<Record<string, boolean>>({})
+let hoverLeaveTimer: ReturnType<typeof setTimeout> | null = null
 
-const foldThreshold = computed(() => (props.size === 'sm' ? 2 : 3))
-
-const hasAnyUserCloud = computed(() => {
-  return props.likes.some(lk => (lk.users?.length || 0) > 0)
-})
+const HOVER_FOLD_LIMIT = 6
 
 const canOpenPicker = computed(() => {
   if (!props.allowAdd)
@@ -58,6 +55,29 @@ function emojiUrl(emojiCode: string): string {
   return normalizeBgmAssetUrl(`/img/smiles/tv/${emojiCode}.gif`)
 }
 
+function clearHoverTimer() {
+  if (hoverLeaveTimer) {
+    clearTimeout(hoverLeaveTimer)
+    hoverLeaveTimer = null
+  }
+}
+
+function onClusterEnter(value: string, lk: TopicLikeReaction) {
+  clearHoverTimer()
+  if ((lk.users?.length || 0) > 0) {
+    hoveredValue.value = value
+  }
+}
+
+function onClusterLeave(value: string) {
+  clearHoverTimer()
+  hoverLeaveTimer = setTimeout(() => {
+    if (hoveredValue.value === value) {
+      hoveredValue.value = ''
+    }
+  }, 150)
+}
+
 function isExpanded(value: string): boolean {
   return Boolean(expandedMap.value[value])
 }
@@ -70,21 +90,9 @@ function visibleUsersFor(lk: TopicLikeReaction): TopicLikeUser[] {
   const list = lk.users || []
   if (list.length === 0)
     return []
-  if (isExpanded(lk.value) || list.length <= foldThreshold.value)
+  if (isExpanded(lk.value) || list.length <= HOVER_FOLD_LIMIT)
     return list
-  return list.slice(0, foldThreshold.value)
-}
-
-function hasOverflow(lk: TopicLikeReaction): boolean {
-  const list = lk.users || []
-  return list.length > foldThreshold.value || lk.total > list.length
-}
-
-function shouldShowMoreBtn(lk: TopicLikeReaction): boolean {
-  const list = lk.users || []
-  if (list.length === 0)
-    return false
-  return list.length > foldThreshold.value
+  return list.slice(0, HOVER_FOLD_LIMIT)
 }
 
 function isSelfUser(u: TopicLikeUser): boolean {
@@ -116,6 +124,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  clearHoverTimer()
   document.removeEventListener('pointerdown', onDocPointerDown, true)
 })
 </script>
@@ -125,13 +134,15 @@ onUnmounted(() => {
     v-if="likes.length > 0 || canOpenPicker"
     ref="rootRef"
     class="tsu-likes-bar"
-    :class="[`is-${size}`, { 'is-picker-open': pickerOpen, 'has-user-clouds': hasAnyUserCloud }]"
+    :class="[`is-${size}`, { 'is-picker-open': pickerOpen }]"
   >
     <div
       v-for="lk in likes"
       :key="lk.value"
       class="like-cluster"
-      :class="{ 'has-users': (lk.users?.length || 0) > 0, 'is-expanded': isExpanded(lk.value) }"
+      :class="{ 'is-hovered': hoveredValue === lk.value && (lk.users?.length || 0) > 0 }"
+      @mouseenter="onClusterEnter(lk.value, lk)"
+      @mouseleave="onClusterLeave(lk.value)"
     >
       <button
         type="button"
@@ -140,7 +151,6 @@ onUnmounted(() => {
           'is-selected': lk.selected,
           'is-live-selected': lk.liveSelected,
         }"
-        :title="lk.usersText ? `${lk.usersText} 贴了该表情` : ''"
         @click="triggerReaction(lk.value)"
       >
         <span
@@ -152,48 +162,42 @@ onUnmounted(() => {
         <span class="like-num">{{ lk.total }}</span>
       </button>
 
-      <!-- 可点击的贴贴用户名标签云，支持按阈值折叠与展开/收起 -->
-      <div
-        v-if="lk.users && lk.users.length > 0"
-        class="like-users-cloud"
-      >
-        <a
-          v-for="(u, idx) in visibleUsersFor(lk)"
-          :key="`${lk.value}_${u.id}_${idx}`"
-          :href="u.url"
-          class="like-user-chip"
-          :class="{
-            'is-self': isSelfUser(u),
-            'is-last-visible': idx === visibleUsersFor(lk).length - 1,
-          }"
-          :title="u.id ? `${u.name} (@${u.id})` : u.name"
-        >{{ u.name }}</a>
-
-        <button
-          v-if="shouldShowMoreBtn(lk)"
-          type="button"
-          class="like-more-btn tsu-tabular"
-          :title="isExpanded(lk.value) ? '收起贴贴名单' : `展开全部贴贴名单（共 ${lk.total} 人）`"
-          @click.stop="toggleExpand(lk.value)"
+      <!-- 悬浮向右展开的贴贴人名单浮条：鼠标顺着往右移即可直接点击用户名 -->
+      <Transition name="tsu-like-drawer">
+        <div
+          v-if="hoveredValue === lk.value && lk.users && lk.users.length > 0"
+          class="like-hover-drawer"
+          @mouseenter="clearHoverTimer()"
+          @mouseleave="onClusterLeave(lk.value)"
+          @click.stop
         >
-          <template v-if="!isExpanded(lk.value)">
-            等 {{ lk.total }} 人
-          </template>
-          <template v-else>
-            收起
-          </template>
-        </button>
+          <a
+            v-for="(u, idx) in visibleUsersFor(lk)"
+            :key="`${lk.value}_${u.id}_${idx}`"
+            :href="u.url"
+            class="like-user-chip"
+            :class="{
+              'is-self': isSelfUser(u),
+              'is-last-visible': idx === visibleUsersFor(lk).length - 1,
+            }"
+            :title="u.id ? `${u.name} (@${u.id})` : u.name"
+          >{{ u.name }}</a>
 
-        <span
-          v-else-if="hasOverflow(lk) && lk.total > (lk.users?.length || 0)"
-          class="like-tail-count tsu-tabular"
-        >等 {{ lk.total }} 人</span>
+          <button
+            v-if="lk.users.length > HOVER_FOLD_LIMIT"
+            type="button"
+            class="like-more-btn tsu-tabular"
+            @click.stop="toggleExpand(lk.value)"
+          >
+            {{ isExpanded(lk.value) ? '收起' : `等 ${lk.total} 人` }}
+          </button>
 
-        <span
-          v-if="isExpanded(lk.value) && lk.total > (lk.users?.length || 0)"
-          class="like-tail-count tsu-tabular"
-        >共 {{ lk.total }} 人</span>
-      </div>
+          <span
+            v-else-if="lk.total > lk.users.length"
+            class="like-tail-count tsu-tabular"
+          >等 {{ lk.total }} 人</span>
+        </div>
+      </Transition>
     </div>
 
     <!-- 新增/切换贴贴表情入口 -->
@@ -230,43 +234,29 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
+  gap: 6px;
   margin-top: 2px;
 }
 
-.tsu-likes-bar.has-user-clouds {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid color-mix(in srgb, var(--tsu-border) 55%, transparent);
-}
-
-.tsu-likes-bar.is-sm.has-user-clouds {
-  margin-top: 4px;
-  padding-top: 4px;
-  gap: 4px 8px;
-}
-
 .tsu-likes-bar.is-lg {
-  gap: 7px 12px;
-  padding-top: 6px;
+  gap: 7px;
+  padding-top: 4px;
 }
 
 .like-cluster {
+  position: relative;
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  max-width: 100%;
 }
 
-.like-cluster.is-expanded {
-  flex-basis: 100%;
+.like-cluster.is-hovered {
+  z-index: 25;
 }
 
 .like-pill {
   position: relative;
-  height: 25px;
-  padding: 0 8px;
+  height: 26px;
+  padding: 0 9px;
   border-radius: var(--radius-pill);
   background: var(--tsu-surface-subtle);
   border: 1px solid var(--tsu-border);
@@ -294,12 +284,13 @@ onUnmounted(() => {
 }
 
 .tsu-likes-bar.is-lg .like-pill {
-  height: 27px;
-  padding: 0 9px;
+  height: 28px;
+  padding: 0 10px;
   font-size: 12px;
 }
 
-.like-pill:hover {
+.like-pill:hover,
+.like-cluster.is-hovered .like-pill {
   border-color: color-mix(in srgb, var(--tsu-primary) 55%, var(--tsu-border));
   background: color-mix(in srgb, var(--tsu-primary-soft) 60%, var(--tsu-surface));
   color: var(--tsu-text-1);
@@ -324,8 +315,8 @@ onUnmounted(() => {
 }
 
 .like-emoji {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   object-fit: contain;
   display: block;
 }
@@ -336,47 +327,80 @@ onUnmounted(() => {
 }
 
 .tsu-likes-bar.is-lg .like-emoji {
-  width: 16px;
-  height: 16px;
+  width: 17px;
+  height: 17px;
 }
 
-/* 贴贴用户名标签云 */
-.like-users-cloud {
-  display: inline-flex;
+/* 悬浮向右侧展开的贴贴名单浮条（左侧留 6px 桥接区避免鼠标移出断触） */
+.like-hover-drawer {
+  position: absolute;
+  left: calc(100% + 4px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 28;
+  min-width: max-content;
+  max-width: min(360px, 68vw);
+  padding: 4px 8px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--tsu-surface) 96%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--tsu-border);
+  box-shadow: var(--tsu-shadow-lg);
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 1px 0;
+  gap: 2px 0;
   font-size: 11.5px;
-  line-height: 1.35;
+  line-height: 1.45;
   color: var(--tsu-text-3);
 }
 
-.tsu-likes-bar.is-sm .like-users-cloud {
-  font-size: 11px;
+.like-hover-drawer::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+}
+
+.tsu-like-drawer-enter-active {
+  transition: opacity 0.14s var(--ease-out), transform 0.16s var(--ease-out);
+}
+
+.tsu-like-drawer-leave-active {
+  transition: opacity 0.11s ease, transform 0.11s ease;
+}
+
+.tsu-like-drawer-enter-from,
+.tsu-like-drawer-leave-to {
+  opacity: 0;
+  transform: translate(-5px, -50%);
 }
 
 .like-user-chip {
   display: inline-flex;
   align-items: center;
-  padding: 1px 3px;
+  padding: 1px 4px;
   border-radius: 4px;
   color: var(--tsu-text-2);
   text-decoration: none;
   white-space: nowrap;
-  max-width: 140px;
+  max-width: 132px;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: color 0.16s ease, background-color 0.16s ease;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .like-user-chip:hover {
   color: var(--tsu-primary-ink);
-  background: color-mix(in srgb, var(--tsu-primary-soft) 72%, transparent);
+  background: color-mix(in srgb, var(--tsu-primary-soft) 75%, transparent);
 }
 
 .like-user-chip.is-self {
   color: var(--tsu-primary-ink);
-  font-weight: 640;
+  font-weight: 660;
 }
 
 .like-user-chip::after {
@@ -395,18 +419,17 @@ onUnmounted(() => {
 .like-more-btn {
   display: inline-flex;
   align-items: center;
-  margin-left: 3px;
+  margin-left: 4px;
   padding: 1px 6px;
   border-radius: var(--radius-pill);
-  border: 1px solid color-mix(in srgb, var(--tsu-border) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tsu-border) 75%, transparent);
   background: var(--tsu-surface-subtle);
   color: var(--tsu-text-3);
   font-size: 10.5px;
   font-weight: 560;
-  line-height: 1.4;
   cursor: pointer;
   white-space: nowrap;
-  transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .like-more-btn:hover {

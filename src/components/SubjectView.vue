@@ -327,15 +327,28 @@ async function markNextFromHero() {
   await store.markSingleEpisode(sub.value.id, nextAirEpisode.value, 'watched')
 }
 
-function openEpInspector(ep: EpisodeItem) {
-  if (selectedEp.value?.id === ep.id) {
-    selectedEp.value = null
-    confirmWatchedTill.value = false
+let epLeaveTimer: ReturnType<typeof setTimeout> | null = null
+
+function onEpEnter(ep: EpisodeItem) {
+  if (epLeaveTimer) {
+    clearTimeout(epLeaveTimer)
+    epLeaveTimer = null
   }
-  else {
+  if (selectedEp.value?.id !== ep.id) {
     selectedEp.value = ep
     confirmWatchedTill.value = false
   }
+}
+
+function onEpLeave(epId: string) {
+  if (epLeaveTimer)
+    clearTimeout(epLeaveTimer)
+  epLeaveTimer = setTimeout(() => {
+    if (selectedEp.value?.id === epId) {
+      selectedEp.value = null
+      confirmWatchedTill.value = false
+    }
+  }, 160)
 }
 
 async function handleEpAction(target: 'watched' | 'queue' | 'drop' | 'remove') {
@@ -764,7 +777,7 @@ const categoryBadgeLabel = computed(() => {
               <div v-show="isSectionOpen('summary')" class="synopsis-wrap">
                 <p
                   class="synopsis-text"
-                  :class="{ 'is-clamped': !summaryFull && sub.summary.length > 190 }"
+                  :class="{ 'is-clamped': sub.summary.length > 190 }"
                 >
                   {{ sub.summary }}
                 </p>
@@ -774,9 +787,23 @@ const categoryBadgeLabel = computed(() => {
                   class="fold-toggle-btn"
                   @click="summaryFull = !summaryFull"
                 >
-                  <span>{{ summaryFull ? '收起简介' : '展开完整简介' }}</span>
+                  <span>{{ summaryFull ? '收起完整简介' : '浮窗查看完整简介' }}</span>
                   <ChevronDown :size="13" :class="{ rotated: summaryFull }" />
                 </button>
+
+                <Transition name="drawer-pop">
+                  <div v-if="summaryFull" class="synopsis-popover">
+                    <div class="sp-head">
+                      <span>完整简介</span>
+                      <button type="button" class="sp-close" @click="summaryFull = false">
+                        <X :size="14" />
+                      </button>
+                    </div>
+                    <p class="sp-body">
+                      {{ sub.summary }}
+                    </p>
+                  </div>
+                </Transition>
               </div>
             </template>
 
@@ -966,24 +993,86 @@ const categoryBadgeLabel = computed(() => {
 
           <div v-show="isSectionOpen('episodes')" class="ep-body">
             <div class="ep-grid">
-              <button
+              <div
                 v-for="ep in filteredEpisodes"
                 :key="ep.id"
-                type="button"
-                class="md-ep tsu-tabular tsu-pressable"
-                :class="[
-                  `st-${ep.status}`,
-                  {
-                    'is-next': nextAirEpisode?.id === ep.id,
-                    'is-selected': selectedEp?.id === ep.id,
-                  },
-                ]"
-                :title="`EP.${ep.code} ${ep.titleCn || ep.titleJp}${ep.airDate ? ` (${ep.airDate})` : ''}${ep.comments > 0 ? ` · +${ep.comments}讨论` : ''}`"
-                @click="openEpInspector(ep)"
+                class="ep-tile-wrap"
+                @mouseenter="onEpEnter(ep)"
+                @mouseleave="onEpLeave(ep.id)"
               >
-                <span>{{ ep.code }}</span>
-                <i v-if="ep.comments >= 80" class="ep-hot-dot" />
-              </button>
+                <a
+                  :href="ep.url"
+                  class="md-ep tsu-tabular tsu-pressable"
+                  :class="[
+                    `st-${ep.status}`,
+                    {
+                      'is-next': nextAirEpisode?.id === ep.id,
+                      'is-selected': selectedEp?.id === ep.id,
+                    },
+                  ]"
+                  :title="`点击进入 EP.${ep.code} 讨论 · 悬浮标记进度`"
+                >
+                  <span>{{ ep.code }}</span>
+                  <i v-if="ep.comments >= 80" class="ep-hot-dot" />
+                </a>
+
+                <Transition name="drawer-pop">
+                  <div
+                    v-if="selectedEp?.id === ep.id"
+                    class="ep-hover-popover"
+                    @click.stop
+                  >
+                    <div class="epi-info">
+                      <div class="epi-title">
+                        <span class="epi-code tsu-tabular">EP.{{ ep.code }}</span>
+                        <strong>{{ ep.titleCn || ep.titleJp || `第 ${ep.code} 话` }}</strong>
+                      </div>
+                      <div class="epi-sub">
+                        <span v-if="ep.titleJp && ep.titleCn">{{ ep.titleJp }}</span>
+                        <span v-if="ep.airDate">· 首播 {{ ep.airDate }}</span>
+                        <span v-if="ep.duration">· {{ ep.duration }}</span>
+                        <a :href="ep.url" class="epi-discuss">
+                          <MessageSquare :size="11" />
+                          <span>讨论{{ ep.comments > 0 ? ` +${ep.comments}` : '' }}</span>
+                        </a>
+                      </div>
+                    </div>
+
+                    <div class="epi-actions">
+                      <button
+                        type="button"
+                        class="epi-btn primary"
+                        @click="handleEpAction('watched')"
+                      >
+                        <Check :size="12" />
+                        <span>{{ verb }}过</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="epi-btn"
+                        :class="{ warn: confirmWatchedTill }"
+                        @click="handleWatchedTill"
+                      >
+                        {{ confirmWatchedTill ? `确认 1~${ep.code}？` : `${verb}到此集` }}
+                      </button>
+                      <button type="button" class="epi-btn" @click="handleEpAction('queue')">
+                        想{{ verb }}
+                      </button>
+                      <button type="button" class="epi-btn" @click="handleEpAction('drop')">
+                        抛弃
+                      </button>
+                      <button
+                        v-if="ep.status !== 'air'"
+                        type="button"
+                        class="epi-btn"
+                        @click="handleEpAction('remove')"
+                      >
+                        撤销
+                      </button>
+                    </div>
+                  </div>
+                </Transition>
+              </div>
 
               <button
                 v-if="sub.hasMoreEpsOnSubpage"
@@ -995,60 +1084,6 @@ const categoryBadgeLabel = computed(() => {
                 <span>{{ loadingAllEps ? '加载中' : '展开全集' }}</span>
               </button>
             </div>
-
-            <!-- 单集操作检视面板 -->
-            <Transition name="drawer-pop">
-              <div v-if="selectedEp" class="ep-inspector">
-                <div class="epi-info">
-                  <div class="epi-title">
-                    <span class="epi-code tsu-tabular">EP.{{ selectedEp.code }}</span>
-                    <strong>{{ selectedEp.titleCn || selectedEp.titleJp || `第 ${selectedEp.code} 话` }}</strong>
-                  </div>
-                  <div class="epi-sub">
-                    <span v-if="selectedEp.titleJp && selectedEp.titleCn">{{ selectedEp.titleJp }}</span>
-                    <span v-if="selectedEp.airDate">· 首播 {{ selectedEp.airDate }}</span>
-                    <span v-if="selectedEp.duration">· {{ selectedEp.duration }}</span>
-                    <a :href="selectedEp.url" class="epi-discuss">
-                      <MessageSquare :size="12" />
-                      <span>单集讨论{{ selectedEp.comments > 0 ? ` +${selectedEp.comments}` : '' }}</span>
-                    </a>
-                  </div>
-                </div>
-
-                <div class="epi-actions">
-                  <button
-                    type="button"
-                    class="epi-btn primary"
-                    @click="handleEpAction('watched')"
-                  >
-                    <Check :size="13" />
-                    <span>{{ verb }}过</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="epi-btn"
-                    :class="{ warn: confirmWatchedTill }"
-                    @click="handleWatchedTill"
-                  >
-                    {{ confirmWatchedTill ? `确认标记 1~${selectedEp.code}？` : `${verb}到这集` }}
-                  </button>
-                  <button type="button" class="epi-btn" @click="handleEpAction('queue')">
-                    想{{ verb }}
-                  </button>
-                  <button type="button" class="epi-btn" @click="handleEpAction('drop')">
-                    抛弃
-                  </button>
-                  <button
-                    v-if="selectedEp.status !== 'air'"
-                    type="button"
-                    class="epi-btn"
-                    @click="handleEpAction('remove')"
-                  >
-                    撤销
-                  </button>
-                </div>
-              </div>
-            </Transition>
           </div>
         </section>
 
@@ -2200,7 +2235,55 @@ const categoryBadgeLabel = computed(() => {
 }
 
 .synopsis-wrap {
+  position: relative;
   padding: 0 18px 14px;
+}
+
+.synopsis-popover {
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 12px;
+  z-index: 45;
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--md-surface);
+  border: 1px solid var(--md-outline);
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16);
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.sp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  font-weight: 720;
+  color: var(--md-on-surface);
+}
+
+.sp-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--md-on-surface-variant);
+  background: var(--md-surface-low);
+}
+
+.sp-close:hover {
+  color: var(--md-on-surface);
+  background: var(--md-surface-high);
+}
+
+.sp-body {
+  font-size: 13.5px;
+  line-height: 1.74;
+  color: var(--md-on-surface);
+  white-space: pre-line;
 }
 
 .synopsis-text {
@@ -2647,17 +2730,35 @@ const categoryBadgeLabel = computed(() => {
   gap: 5px;
 }
 
-.ep-inspector {
-  margin-top: 12px;
-  padding: 12px 14px;
+.ep-tile-wrap {
+  position: relative;
+}
+
+.ep-hover-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 45;
+  width: max-content;
+  min-width: 256px;
+  max-width: 320px;
+  padding: 11px 12px;
   border-radius: var(--radius-lg);
-  background: var(--md-surface-low);
+  background: var(--md-surface);
   border: 1px solid var(--md-outline);
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.16);
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.ep-hover-popover::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -10px;
+  height: 10px;
 }
 
 .epi-title {
