@@ -630,7 +630,7 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
       localStorage.removeItem(DISABLED_STORAGE_KEY)
     syncDocumentFlags()
     if (!val) {
-      hydrateFromLocation(`${window.location.pathname}${window.location.search}`, false)
+      hydrateFromLocation(`${window.location.pathname}${window.location.search}${window.location.hash || ''}`, false)
     }
   }
 
@@ -758,7 +758,7 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
    * 登录态原站首页 DOM 不含 `#featuredItems`，按需静默拉取公开首页提取五大频道（动画/书籍/游戏/音乐/三次元）精选
    */
   async function enrichHomeFeaturedIfNeeded() {
-    if (!homeData.value || isDevMock.value)
+    if (!homeData.value || isDevMock.value || useNativeUI.value)
       return
     if (homeData.value.featured.length > 0)
       return
@@ -819,6 +819,8 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
   }
 
   function syncEnabledWidgetsData() {
+    if (useNativeUI.value && !isDevMock.value)
+      return
     for (const inst of settings.widgets) {
       activateWidgetData(inst.id)
     }
@@ -1203,6 +1205,10 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
   }
 
   function bootstrapFromCurrentDocument() {
+    if (useNativeUI.value && !isDevMock.value) {
+      syncDocumentFlags()
+      return
+    }
     rememberSessionUser(parseUserProfile(document))
     const route = matchTsugumiRoute(window.location.pathname, window.location.search)
     if (!route) {
@@ -2301,8 +2307,36 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
       return
 
     // 保留操作前深拷贝快照以便异常回滚
-    const snapshot: TopicLikeReaction[] = reactionsList.map(r => ({ ...r }))
+    const snapshot: TopicLikeReaction[] = reactionsList.map(r => ({
+      ...r,
+      users: r.users ? r.users.map(u => ({ ...u })) : undefined,
+    }))
     const wasSelected = Boolean(hit?.selected)
+    const myId = activeUser.value.id || ''
+    const myName = activeUser.value.name || myId || '我'
+    const myUserEntry = myId
+      ? { id: myId, name: myName, url: `/user/${encodeURIComponent(myId)}` }
+      : null
+
+    const removeSelfFromReaction = (item: TopicLikeReaction) => {
+      if (!myId || !item.users)
+        return
+      item.users = item.users.filter(u => u.id !== myId)
+      const head = item.users.slice(0, 10).map(u => u.name).join('、')
+      item.usersText = item.users.length > 10 ? `${head} 等 ${item.total} 人` : head
+    }
+
+    const addSelfToReaction = (item: TopicLikeReaction) => {
+      if (!myUserEntry)
+        return
+      const nextUsers = item.users ? [...item.users] : []
+      if (!nextUsers.some(u => u.id === myUserEntry.id)) {
+        nextUsers.unshift(myUserEntry)
+      }
+      item.users = nextUsers
+      const head = nextUsers.slice(0, 10).map(u => u.name).join('、')
+      item.usersText = nextUsers.length > 10 ? `${head} 等 ${item.total} 人` : head
+    }
 
     // 清理同楼层所有旧的 liveSelected 动画标记，并按单人互斥规则撤销此前已选的其他表情
     for (let i = reactionsList.length - 1; i >= 0; i--) {
@@ -2311,6 +2345,7 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
       if (item.value !== targetVal && item.selected) {
         item.selected = false
         item.total = Math.max(0, item.total - 1)
+        removeSelfFromReaction(item)
         if (item.total === 0) {
           reactionsList.splice(i, 1)
         }
@@ -2326,6 +2361,7 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
         hit.selected = true
         hit.liveSelected = true
         hit.total += 1
+        addSelfToReaction(hit)
       }
       else {
         const preset = BANGUMI_LIKE_REACTIONS.find(r => r.value === targetVal)
@@ -2333,7 +2369,8 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
           value: targetVal,
           emoji: preset?.emoji || targetVal,
           total: 1,
-          usersText: activeUser.value.name || activeUser.value.id || '我',
+          usersText: myName,
+          users: myUserEntry ? [myUserEntry] : [],
           selected: true,
           liveSelected: true,
           href,
@@ -2344,6 +2381,7 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
       hit.selected = false
       hit.liveSelected = false
       hit.total = Math.max(0, hit.total - 1)
+      removeSelfFromReaction(hit)
       if (hit.total === 0) {
         const idx = reactionsList.indexOf(hit)
         if (idx !== -1)

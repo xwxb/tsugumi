@@ -4,13 +4,14 @@
  *
  * 设计目的：
  * 1. 复刻并增强原站 `likes_grid` 的交互：点击任意反应遵循单楼层单人互斥，贴上瞬间触发果冻回弹 + 环状波纹 + 彩色粒子绽放特效；
- * 2. 支持在任意贴贴目标（主楼、主回复楼层、楼中楼子回复）上点击 `+ 贴贴` 展开 12 枚官方电视娘反应面板，即使该楼尚无人贴过也能抢首贴。
+ * 2. 将每个贴贴表情对应的贴贴人直接展开为可点击的轻量化用户名标签云，支持按阈值自动折叠（`等 N 人`）与展开/收起切换，并高亮当前登录用户；
+ * 3. 支持在任意贴贴目标（主楼、主回复楼层、楼中楼子回复）上点击 `+ 贴贴` 展开 12 枚官方电视娘反应面板，即使该楼尚无人贴过也能抢首贴。
  */
 import { SmilePlus } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { BANGUMI_LIKE_REACTIONS } from '~/parsers/topicParser'
 import { useTsugumiStore } from '~/stores/tsugumiStore'
-import type { TopicLikeReaction, TopicLikeTarget } from '~/types/bangumi'
+import type { TopicLikeReaction, TopicLikeTarget, TopicLikeUser } from '~/types/bangumi'
 import { normalizeBgmAssetUrl } from '~/utils/url'
 
 const props = withDefaults(
@@ -32,6 +33,14 @@ const pickerOpen = ref(false)
 const rootRef = ref<HTMLElement | null>(null)
 // 每次贴上递增脉冲计数，确保取消再重贴同一枚表情时 CSS 动画仍可重新触发
 const pulseTickMap = ref<Record<string, number>>({})
+// 记录每个表情值（value）的用户名列表是否处于展开态
+const expandedMap = ref<Record<string, boolean>>({})
+
+const foldThreshold = computed(() => (props.size === 'sm' ? 2 : 3))
+
+const hasAnyUserCloud = computed(() => {
+  return props.likes.some(lk => (lk.users?.length || 0) > 0)
+})
 
 const canOpenPicker = computed(() => {
   if (!props.allowAdd)
@@ -47,6 +56,40 @@ const selectedValue = computed(() => {
 
 function emojiUrl(emojiCode: string): string {
   return normalizeBgmAssetUrl(`/img/smiles/tv/${emojiCode}.gif`)
+}
+
+function isExpanded(value: string): boolean {
+  return Boolean(expandedMap.value[value])
+}
+
+function toggleExpand(value: string) {
+  expandedMap.value[value] = !expandedMap.value[value]
+}
+
+function visibleUsersFor(lk: TopicLikeReaction): TopicLikeUser[] {
+  const list = lk.users || []
+  if (list.length === 0)
+    return []
+  if (isExpanded(lk.value) || list.length <= foldThreshold.value)
+    return list
+  return list.slice(0, foldThreshold.value)
+}
+
+function hasOverflow(lk: TopicLikeReaction): boolean {
+  const list = lk.users || []
+  return list.length > foldThreshold.value || lk.total > list.length
+}
+
+function shouldShowMoreBtn(lk: TopicLikeReaction): boolean {
+  const list = lk.users || []
+  if (list.length === 0)
+    return false
+  return list.length > foldThreshold.value
+}
+
+function isSelfUser(u: TopicLikeUser): boolean {
+  const myId = store.activeUser.id
+  return Boolean(myId && u.id && u.id === myId)
 }
 
 function triggerReaction(value: string) {
@@ -82,28 +125,76 @@ onUnmounted(() => {
     v-if="likes.length > 0 || canOpenPicker"
     ref="rootRef"
     class="tsu-likes-bar"
-    :class="[`is-${size}`, { 'is-picker-open': pickerOpen }]"
+    :class="[`is-${size}`, { 'is-picker-open': pickerOpen, 'has-user-clouds': hasAnyUserCloud }]"
   >
-    <button
+    <div
       v-for="lk in likes"
       :key="lk.value"
-      type="button"
-      class="like-pill tsu-tabular"
-      :class="{
-        'is-selected': lk.selected,
-        'is-live-selected': lk.liveSelected,
-      }"
-      :title="lk.usersText ? `${lk.usersText} 贴了该表情` : ''"
-      @click="triggerReaction(lk.value)"
+      class="like-cluster"
+      :class="{ 'has-users': (lk.users?.length || 0) > 0, 'is-expanded': isExpanded(lk.value) }"
     >
-      <span
-        :key="`${lk.value}-${pulseTickMap[lk.value] || 0}`"
-        class="like-emoji-fx"
+      <button
+        type="button"
+        class="like-pill tsu-tabular"
+        :class="{
+          'is-selected': lk.selected,
+          'is-live-selected': lk.liveSelected,
+        }"
+        :title="lk.usersText ? `${lk.usersText} 贴了该表情` : ''"
+        @click="triggerReaction(lk.value)"
       >
-        <img :src="emojiUrl(lk.emoji)" alt="" class="like-emoji">
-      </span>
-      <span class="like-num">{{ lk.total }}</span>
-    </button>
+        <span
+          :key="`${lk.value}-${pulseTickMap[lk.value] || 0}`"
+          class="like-emoji-fx"
+        >
+          <img :src="emojiUrl(lk.emoji)" alt="" class="like-emoji">
+        </span>
+        <span class="like-num">{{ lk.total }}</span>
+      </button>
+
+      <!-- 可点击的贴贴用户名标签云，支持按阈值折叠与展开/收起 -->
+      <div
+        v-if="lk.users && lk.users.length > 0"
+        class="like-users-cloud"
+      >
+        <a
+          v-for="(u, idx) in visibleUsersFor(lk)"
+          :key="`${lk.value}_${u.id}_${idx}`"
+          :href="u.url"
+          class="like-user-chip"
+          :class="{
+            'is-self': isSelfUser(u),
+            'is-last-visible': idx === visibleUsersFor(lk).length - 1,
+          }"
+          :title="u.id ? `${u.name} (@${u.id})` : u.name"
+        >{{ u.name }}</a>
+
+        <button
+          v-if="shouldShowMoreBtn(lk)"
+          type="button"
+          class="like-more-btn tsu-tabular"
+          :title="isExpanded(lk.value) ? '收起贴贴名单' : `展开全部贴贴名单（共 ${lk.total} 人）`"
+          @click.stop="toggleExpand(lk.value)"
+        >
+          <template v-if="!isExpanded(lk.value)">
+            等 {{ lk.total }} 人
+          </template>
+          <template v-else>
+            收起
+          </template>
+        </button>
+
+        <span
+          v-else-if="hasOverflow(lk) && lk.total > (lk.users?.length || 0)"
+          class="like-tail-count tsu-tabular"
+        >等 {{ lk.total }} 人</span>
+
+        <span
+          v-if="isExpanded(lk.value) && lk.total > (lk.users?.length || 0)"
+          class="like-tail-count tsu-tabular"
+        >共 {{ lk.total }} 人</span>
+      </div>
+    </div>
 
     <!-- 新增/切换贴贴表情入口 -->
     <div v-if="canOpenPicker" class="like-picker-anchor">
@@ -139,19 +230,43 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 6px 10px;
   margin-top: 2px;
 }
 
-.tsu-likes-bar.is-lg {
-  gap: 7px;
+.tsu-likes-bar.has-user-clouds {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--tsu-border) 55%, transparent);
+}
+
+.tsu-likes-bar.is-sm.has-user-clouds {
+  margin-top: 4px;
   padding-top: 4px;
+  gap: 4px 8px;
+}
+
+.tsu-likes-bar.is-lg {
+  gap: 7px 12px;
+  padding-top: 6px;
+}
+
+.like-cluster {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.like-cluster.is-expanded {
+  flex-basis: 100%;
 }
 
 .like-pill {
   position: relative;
-  height: 26px;
-  padding: 0 9px;
+  height: 25px;
+  padding: 0 8px;
   border-radius: var(--radius-pill);
   background: var(--tsu-surface-subtle);
   border: 1px solid var(--tsu-border);
@@ -162,6 +277,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 5px;
   overflow: visible;
+  flex-shrink: 0;
   transition:
     transform 0.16s var(--ease-spring),
     background-color 0.18s ease,
@@ -178,8 +294,8 @@ onUnmounted(() => {
 }
 
 .tsu-likes-bar.is-lg .like-pill {
-  height: 28px;
-  padding: 0 10px;
+  height: 27px;
+  padding: 0 9px;
   font-size: 12px;
 }
 
@@ -208,8 +324,8 @@ onUnmounted(() => {
 }
 
 .like-emoji {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   object-fit: contain;
   display: block;
 }
@@ -220,8 +336,90 @@ onUnmounted(() => {
 }
 
 .tsu-likes-bar.is-lg .like-emoji {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
+}
+
+/* 贴贴用户名标签云 */
+.like-users-cloud {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--tsu-text-3);
+}
+
+.tsu-likes-bar.is-sm .like-users-cloud {
+  font-size: 11px;
+}
+
+.like-user-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 3px;
+  border-radius: 4px;
+  color: var(--tsu-text-2);
+  text-decoration: none;
+  white-space: nowrap;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.16s ease, background-color 0.16s ease;
+}
+
+.like-user-chip:hover {
+  color: var(--tsu-primary-ink);
+  background: color-mix(in srgb, var(--tsu-primary-soft) 72%, transparent);
+}
+
+.like-user-chip.is-self {
+  color: var(--tsu-primary-ink);
+  font-weight: 640;
+}
+
+.like-user-chip::after {
+  content: '、';
+  color: color-mix(in srgb, var(--tsu-text-3) 55%, transparent);
+  margin-left: 1px;
+  pointer-events: none;
+  font-weight: 400;
+}
+
+.like-user-chip.is-last-visible::after {
+  content: '';
+  margin-left: 0;
+}
+
+.like-more-btn {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 3px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--tsu-border) 70%, transparent);
+  background: var(--tsu-surface-subtle);
+  color: var(--tsu-text-3);
+  font-size: 10.5px;
+  font-weight: 560;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.like-more-btn:hover {
+  color: var(--tsu-primary-ink);
+  border-color: color-mix(in srgb, var(--tsu-primary) 45%, var(--tsu-border));
+  background: var(--tsu-primary-soft);
+}
+
+.like-tail-count {
+  margin-left: 4px;
+  font-size: 10.5px;
+  color: var(--tsu-text-3);
+  white-space: nowrap;
 }
 
 /* 复刻原站 live_selected 果冻弹跳 + 环状气泡扩散 + 14 粒彩屑飞散动效 */

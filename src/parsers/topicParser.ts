@@ -15,6 +15,7 @@ import type {
   TopicCommentFloor,
   TopicLikeReaction,
   TopicLikeTarget,
+  TopicLikeUser,
   TopicPageData,
   TopicRelatedSubject,
   TopicReplyFormState,
@@ -202,20 +203,34 @@ export function normalizeLikeReactionsForPost(
   for (const item of items) {
     if (!item)
       continue
-    const users = Array.isArray(item.users)
+    const rawUsers = Array.isArray(item.users)
       ? item.users.filter((u: any) => u && u.username)
       : []
-    const total = Number(item.total || users.length || 0)
+    const seenUserIds = new Set<string>()
+    const likeUsers: TopicLikeUser[] = []
+    for (const u of rawUsers) {
+      const uid = String(u.username || '').trim()
+      if (!uid || seenUserIds.has(uid))
+        continue
+      seenUserIds.add(uid)
+      const name = String(u.nickname || uid).trim() || uid
+      likeUsers.push({
+        id: uid,
+        name,
+        url: `/user/${encodeURIComponent(uid)}`,
+      })
+    }
+    const total = Number(item.total || likeUsers.length || 0)
     if (total <= 0)
       continue
-    const usersText = users
+    const usersText = likeUsers
       .slice(0, 10)
-      .map((u: any) => String(u.nickname || u.username || '').trim())
+      .map(u => u.name)
       .filter(Boolean)
       .join('、')
     const val = String(item.value ?? '')
     const selected = Boolean(item.selected)
-      || Boolean(currentUserId && users.some((u: any) => String(u.username) === currentUserId))
+      || Boolean(currentUserId && likeUsers.some(u => u.id === currentUserId))
     const type = String(item.type ?? '')
     const mainId = String(item.main_id ?? '')
     const href = buildBangumiLikeHref({ type, mainId, relatedId }, val, gh)
@@ -224,7 +239,8 @@ export function normalizeLikeReactionsForPost(
       value: val,
       emoji: String(item.emoji || BANGUMI_LIKE_REACTIONS.find(r => r.value === val)?.emoji || val),
       total,
-      usersText: users.length > 10 ? `${usersText} 等 ${total} 人` : usersText,
+      usersText: likeUsers.length > 10 ? `${usersText} 等 ${total} 人` : usersText,
+      users: likeUsers,
       selected,
       liveSelected: Boolean(selected && liveSelectedValue && val === liveSelectedValue),
       href,

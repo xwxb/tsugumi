@@ -70,6 +70,7 @@ export async function fetchSameOriginHtmlAndDocument(
   }
   const res = await fetchWithTimeout(pathOrUrl, {
     method: 'GET',
+    cache: 'no-store',
     headers: {
       Accept: 'text/html,application/xhtml+xml',
     },
@@ -96,6 +97,7 @@ export async function fetchGuestDocument(pathOrUrl: string): Promise<Document> {
   const res = await fetchWithTimeout(pathOrUrl, {
     method: 'GET',
     credentials: 'omit',
+    cache: 'no-store',
     headers: {
       Accept: 'text/html,application/xhtml+xml',
     },

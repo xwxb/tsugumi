@@ -641,11 +641,18 @@ export interface TopicLikeTarget {
   relatedId: string
 }
 
+export interface TopicLikeUser {
+  id: string
+  name: string
+  url: string
+}
+
 export interface TopicLikeReaction {
   value: string
   emoji: string // 如 "41" -> /img/smiles/tv/41.gif
   total: number
   usersText: string
+  users?: TopicLikeUser[]
   selected: boolean
   liveSelected?: boolean // 刚由用户点击触发贴上时置为 true，驱动粒子绽放与果冻弹跳特效
   href: string
