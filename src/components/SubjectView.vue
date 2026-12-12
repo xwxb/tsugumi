@@ -2232,6 +2232,11 @@ const categoryBadgeLabel = computed(() => {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  overflow: visible;
+}
+
+.episodes-workbench {
+  overflow: visible;
 }
 
 .synopsis-wrap {
