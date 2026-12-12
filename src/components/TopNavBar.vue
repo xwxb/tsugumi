@@ -10,6 +10,7 @@
  */
 import {
   ArrowLeftRight,
+  Bell,
   BookOpen,
   ChevronDown,
   Compass,
@@ -308,7 +309,6 @@ onUnmounted(() => {
           @click="toggleHistory"
         >
           <History :size="15" />
-          <span v-if="store.subjectHistory.length > 0" class="tn-dot" />
         </button>
 
         <div
@@ -373,6 +373,15 @@ onUnmounted(() => {
           </aside>
         </Transition>
       </div>
+
+      <a
+        href="/notify/all"
+        class="tn-ico-btn tsu-pressable"
+        :title="store.activeUser.notifyCount > 0 ? `电波提醒 (${store.activeUser.notifyCount} 条未读)` : '电波提醒'"
+      >
+        <Bell :size="15" />
+        <span v-if="store.activeUser.notifyCount > 0" class="tn-notify-badge tsu-tabular">{{ store.activeUser.notifyCount > 99 ? '99+' : store.activeUser.notifyCount }}</span>
+      </a>
 
       <a
         :href="mySpaceHref"
@@ -753,14 +762,20 @@ onUnmounted(() => {
   object-fit: cover;
 }
 
-.tn-dot {
+.tn-notify-badge {
   position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 5.5px;
-  height: 5.5px;
-  border-radius: 50%;
-  background: var(--tsu-primary);
+  top: 1px;
+  right: 1px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: #e15b64;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 760;
+  line-height: 14px;
+  text-align: center;
 }
 
 .tn-native-btn {

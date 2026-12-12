@@ -1641,6 +1641,7 @@ const categoryBadgeLabel = computed(() => {
 }
 
 .rail-card {
+  flex-shrink: 0;
   border-radius: var(--radius-lg);
   background: var(--md-surface-bright);
   border: 1px solid var(--md-outline);

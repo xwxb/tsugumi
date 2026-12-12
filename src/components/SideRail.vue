@@ -9,6 +9,7 @@
  */
 import {
   ArrowLeftRight,
+  Bell,
   Compass,
   History,
   Moon,
@@ -108,6 +109,16 @@ function openHistorySubject(id: string) {
           <User :size="18" :stroke-width="2" />
         </a>
 
+        <a
+          href="/notify/all"
+          class="rail-btn tsu-pressable"
+          :title="store.activeUser.notifyCount > 0 ? `电波提醒 (${store.activeUser.notifyCount} 条未读)` : '电波提醒'"
+          @click="closePopovers"
+        >
+          <Bell :size="18" :stroke-width="2" />
+          <span v-if="store.activeUser.notifyCount > 0" class="rail-badge tsu-tabular">{{ store.activeUser.notifyCount > 99 ? '99+' : store.activeUser.notifyCount }}</span>
+        </a>
+
         <button
           type="button"
           class="rail-btn tsu-pressable"
@@ -116,7 +127,6 @@ function openHistorySubject(id: string) {
           @click="toggleHistory"
         >
           <History :size="18" :stroke-width="2" />
-          <span v-if="store.subjectHistory.length > 0" class="rail-dot" />
         </button>
 
         <button
@@ -309,14 +319,21 @@ function openHistorySubject(id: string) {
   color: var(--tsu-primary-ink);
 }
 
-.rail-dot {
+.rail-badge {
   position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--tsu-primary);
+  top: 3px;
+  right: 3px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3.5px;
+  border-radius: 999px;
+  background: #e15b64;
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 760;
+  line-height: 15px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(225, 91, 100, 0.38);
 }
 
 .rail-sep {

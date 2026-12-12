@@ -535,8 +535,8 @@ function handleSmartLink(href: string, e?: MouseEvent) {
           <span class="widget-title">小组热门话题</span>
           <span v-if="groupTopics.length > 0" class="count-chip tsu-tabular">{{ groupTopics.length }}</span>
         </div>
-        <a href="/rakuen" class="head-link" title="前往超展开">
-          <span>超展开</span>
+        <a href="/rakuen/topiclist?type=group" class="head-link" title="前往超展开 · 小组讨论">
+          <span>小组讨论</span>
           <ArrowUpRight :size="12" />
         </a>
       </header>
@@ -580,6 +580,10 @@ function handleSmartLink(href: string, e?: MouseEvent) {
           <span class="widget-title">热门条目讨论</span>
           <span v-if="subjectTopics.length > 0" class="count-chip tsu-tabular">{{ subjectTopics.length }}</span>
         </div>
+        <a href="/rakuen/topiclist?type=subject" class="head-link" title="前往超展开 · 条目讨论">
+          <span>条目讨论</span>
+          <ArrowUpRight :size="12" />
+        </a>
       </header>
 
       <div v-if="subjectTopics.length === 0" class="widget-empty">

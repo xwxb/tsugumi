@@ -210,6 +210,18 @@ function jumpToRandomWatching() {
   store.navigateTo(`/subject/${picked.id}`)
 }
 
+function openLatestEpisodeOrComments(it: WatchingSubject) {
+  const eps = it.episodes || []
+  const targetEp = it.nextEp
+    || [...eps].reverse().find(ep => ep.status === 'watched' || ep.status === 'air')
+    || eps[eps.length - 1]
+  if (targetEp?.id) {
+    store.navigateTo(`/ep/${targetEp.id}`)
+    return
+  }
+  store.openSubjectComments(it.id)
+}
+
 function resolveCompactCols(width: number): number {
   if (width >= 900)
     return 3
@@ -592,11 +604,11 @@ function onSearchEnter() {
               <button
                 type="button"
                 class="poster-cmt-btn tsu-pressable"
-                title="直达吐槽与评论区"
-                @click.stop="store.openSubjectComments(it.id)"
+                :title="it.nextEp ? `直达 EP.${it.nextEp.code} 讨论` : (it.episodes?.length ? '直达最新剧集讨论' : '直达吐槽与评论区')"
+                @click.stop="openLatestEpisodeOrComments(it)"
               >
                 <MessageSquare :size="12" />
-                <span>吐槽</span>
+                <span>{{ it.nextEp ? `EP.${it.nextEp.code}` : '讨论' }}</span>
               </button>
               <button
                 v-if="it.nextEp || (it.type === 'book' && it.episodes.length === 0)"
@@ -749,8 +761,8 @@ function onSearchEnter() {
               <button
                 type="button"
                 class="compact-cmt-btn tsu-pressable"
-                title="直达吐槽与评论区"
-                @click.stop="store.openSubjectComments(it.id)"
+                :title="it.nextEp ? `直达 EP.${it.nextEp.code} 讨论` : (it.episodes?.length ? '直达最新剧集讨论' : '直达吐槽与评论区')"
+                @click.stop="openLatestEpisodeOrComments(it)"
               >
                 <MessageSquare :size="12" />
               </button>
@@ -779,15 +791,6 @@ function onSearchEnter() {
         >
           <div class="poster-art-wrap">
             <img :src="ft.cover" :alt="ft.title" loading="lazy">
-            <button
-              type="button"
-              class="poster-cmt-btn tsu-pressable"
-              title="直达吐槽与评论区"
-              @click.stop="store.openSubjectComments(ft.id)"
-            >
-              <MessageSquare :size="12" />
-              <span>吐槽</span>
-            </button>
           </div>
           <div class="poster-caption">
             <div class="poster-name">
