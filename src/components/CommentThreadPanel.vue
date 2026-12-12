@@ -9,8 +9,8 @@
  * - 支持任意楼层/楼中楼内联回复与底部快捷回帖（内置常用电视娘表情面板）。
  */
 import {
-  ArrowDownUp,
   ChevronDown,
+  ChevronRight,
   Loader2,
   MessageSquare,
   Reply,
@@ -47,50 +47,86 @@ const props = withDefaults(
 
 const store = useTsugumiStore()
 
-// 过滤与排序状态
+// 过滤、排序与楼层折叠状态
 const filterMode = ref<'all' | 'op'>('all')
-const sortDesc = ref(false)
+const sortMode = ref<'asc' | 'desc' | 'replies' | 'likes'>('asc')
 const keyword = ref('')
 const highlightedFloorId = ref('')
 const expandedSubMap = reactive<Record<string, boolean>>({})
+const collapsedFloors = reactive<Record<string, boolean>>({})
 const revealedMaskSet = reactive<Record<string, boolean>>({})
 
 // 主回帖与内联楼中楼回复状态
 const mainDraft = ref('')
+const mainTextareaRef = ref<HTMLTextAreaElement | null>(null)
 const mainSubmitting = ref(false)
 const showMainStickers = ref(false)
 
 const activeSubTarget = ref<{ floorId: string, meta: TopicReplyTargetMeta } | null>(null)
 const subDraft = ref('')
+const subTextareaRef = ref<HTMLTextAreaElement | null>(null)
 const subSubmitting = ref(false)
 const showSubStickers = ref(false)
 
-// 常用 Bangumi 电视娘表情 (bgm24..bgm46 对应 /img/smiles/tv/01..23.gif)
-const TV_STICKERS = [
-  { code: '(bgm38)', tv: '15' },
-  { code: '(bgm24)', tv: '01' },
-  { code: '(bgm27)', tv: '04' },
-  { code: '(bgm28)', tv: '05' },
-  { code: '(bgm32)', tv: '09' },
-  { code: '(bgm35)', tv: '12' },
-  { code: '(bgm41)', tv: '18' },
-  { code: '(bgm42)', tv: '19' },
-  { code: '(bgm44)', tv: '21' },
-  { code: '(bgm49)', tv: '26' },
-  { code: '(bgm65)', tv: '42' },
-  { code: '(bgm94)', tv: '71' },
+type StickerTabId = 'tv' | 'bgm' | 'vs' | 'tv500'
+const stickerTab = ref<StickerTabId>('tv')
+
+const GIF_SMILE_IDS = new Set([11, 23, 500, 501, 505, 515, 516, 517, 518, 519, 521, 522, 523])
+
+function buildSmileRange(start: number, end: number) {
+  return Array.from({ length: end - start + 1 }, (_, i) => {
+    const num = start + i
+    const code = `(bgm${num < 10 ? `0${num}` : num})`
+    let path = ''
+    if (num <= 23) {
+      const ext = GIF_SMILE_IDS.has(num) ? 'gif' : 'png'
+      path = `/img/smiles/bgm/${String(num).padStart(2, '0')}.${ext}`
+    }
+    else if (num < 200) {
+      path = `/img/smiles/tv/${String(num - 23).padStart(2, '0')}.gif`
+    }
+    else if (num < 500) {
+      path = `/img/smiles/tv_vs/bgm_${num}.png`
+    }
+    else {
+      const ext = GIF_SMILE_IDS.has(num) ? 'gif' : 'png'
+      path = `/img/smiles/tv_500/bgm_${num}.${ext}`
+    }
+    return { code, path }
+  })
+}
+
+const STICKER_GROUPS: Array<{ id: StickerTabId, label: string, items: Array<{ code: string, path: string }> }> = [
+  { id: 'tv', label: 'TV娘', items: buildSmileRange(24, 125) },
+  { id: 'bgm', label: '经典', items: buildSmileRange(1, 23) },
+  { id: 'vs', label: 'VS', items: buildSmileRange(200, 238) },
+  { id: 'tv500', label: '500系', items: buildSmileRange(500, 529) },
+]
+
+const activeStickerItems = computed(() => {
+  return STICKER_GROUPS.find(g => g.id === stickerTab.value)?.items || STICKER_GROUPS[0].items
+})
+
+const BBCODE_TOOLS = [
+  { label: 'B', title: '加粗 [b]', open: '[b]', close: '[/b]' },
+  { label: 'S', title: '删除线 [s]', open: '[s]', close: '[/s]' },
+  { label: 'U', title: '下划线 [u]', open: '[u]', close: '[/u]' },
+  { label: '黑幕', title: '防剧透黑幕 [mask]', open: '[mask]', close: '[/mask]' },
+  { label: '引用', title: '引用 [quote]', open: '[quote]', close: '[/quote]' },
+  { label: '链接', title: '链接 [url]', open: '[url=]', close: '[/url]' },
 ]
 
 watch(
   () => props.pageUrl,
   () => {
     filterMode.value = 'all'
-    sortDesc.value = false
+    sortMode.value = 'asc'
     keyword.value = ''
     highlightedFloorId.value = ''
     activeSubTarget.value = null
     subDraft.value = ''
     for (const k of Object.keys(expandedSubMap)) delete expandedSubMap[k]
+    for (const k of Object.keys(collapsedFloors)) delete collapsedFloors[k]
   },
 )
 
@@ -121,8 +157,17 @@ const displayedFloors = computed(() => {
     )
   })
 
-  if (sortDesc.value) {
+  const getFloorLikes = (f: TopicCommentFloor) =>
+    f.likes.reduce((sum, item) => sum + item.total, 0)
+
+  if (sortMode.value === 'desc') {
     list = [...list].reverse()
+  }
+  else if (sortMode.value === 'replies') {
+    list = [...list].sort((a, b) => b.subReplies.length - a.subReplies.length)
+  }
+  else if (sortMode.value === 'likes') {
+    list = [...list].sort((a, b) => getFloorLikes(b) - getFloorLikes(a))
   }
   return list
 })
@@ -186,8 +231,41 @@ watch(
   },
 )
 
-function emojiUrl(emojiCode: string): string {
-  return normalizeBgmAssetUrl(`/img/smiles/tv/${emojiCode}.gif`)
+function smileAssetUrl(path: string): string {
+  return normalizeBgmAssetUrl(path)
+}
+
+function toggleFloorCollapse(floorId: string) {
+  collapsedFloors[floorId] = !collapsedFloors[floorId]
+}
+
+function insertBbcode(openTag: string, closeTag: string, isSub: boolean) {
+  const el = isSub ? subTextareaRef.value : mainTextareaRef.value
+  const current = isSub ? subDraft.value : mainDraft.value
+  if (!el) {
+    const nextVal = `${current}${openTag}${closeTag}`
+    if (isSub)
+      subDraft.value = nextVal
+    else
+      mainDraft.value = nextVal
+    return
+  }
+  const start = el.selectionStart ?? current.length
+  const end = el.selectionEnd ?? current.length
+  const selected = current.slice(start, end)
+  const inserted = `${openTag}${selected}${closeTag}`
+  const nextVal = current.slice(0, start) + inserted + current.slice(end)
+  if (isSub)
+    subDraft.value = nextVal
+  else
+    mainDraft.value = nextVal
+  nextTick(() => {
+    el.focus()
+    const cursorPos = selected
+      ? start + inserted.length
+      : start + openTag.length
+    el.setSelectionRange(cursorPos, cursorPos)
+  })
 }
 
 function onRichBodyClick(e: MouseEvent, key: string) {
@@ -323,15 +401,23 @@ async function handleSubSubmit() {
           </button>
         </label>
 
-        <button
-          v-if="floors.length > 1"
-          type="button"
-          class="tt-sort-btn tsu-pressable"
-          @click="sortDesc = !sortDesc"
-        >
-          <ArrowDownUp :size="13" />
-          <span>{{ sortDesc ? '最新在前' : '正序爬楼' }}</span>
-        </button>
+        <div v-if="floors.length > 1" class="tt-pills">
+          <button
+            v-for="opt in [
+              { id: 'asc', label: '正序' },
+              { id: 'desc', label: '最新' },
+              { id: 'replies', label: '热议' },
+              { id: 'likes', label: '贴贴' },
+            ] as const"
+            :key="opt.id"
+            type="button"
+            class="tt-pill"
+            :class="{ 'is-active': sortMode === opt.id }"
+            @click="sortMode = opt.id"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
       </div>
     </div>
 
@@ -366,6 +452,15 @@ async function handleSubSubmit() {
                 <span class="floor-num">{{ fl.floor }}</span>
                 <span v-if="fl.time" class="floor-time">{{ fl.time }}</span>
                 <button
+                  type="button"
+                  class="floor-collapse-btn"
+                  :title="collapsedFloors[fl.id] ? '展开该楼层' : '折叠该楼层'"
+                  @click="toggleFloorCollapse(fl.id)"
+                >
+                  <ChevronRight v-if="collapsedFloors[fl.id]" :size="13" />
+                  <ChevronDown v-else :size="13" />
+                </button>
+                <button
                   v-if="replyForm.canReply || store.isDevMock"
                   type="button"
                   class="floor-reply-btn"
@@ -377,22 +472,32 @@ async function handleSubSubmit() {
               </div>
             </div>
 
-            <!-- 楼层富文本正文 -->
-            <div
-              class="rich-body"
-              @click="(e) => onRichBodyClick(e, fl.id)"
-              v-html="fl.contentHtml"
-            />
+            <button
+              v-if="collapsedFloors[fl.id]"
+              type="button"
+              class="floor-collapsed-bar"
+              @click="toggleFloorCollapse(fl.id)"
+            >
+              <span>已折叠{{ fl.subReplies.length > 0 ? ` · 含 ${fl.subReplies.length} 条楼中楼` : '' }} · 点击展开</span>
+            </button>
 
-            <!-- 贴贴反应胶囊条 -->
-            <TopicLikeBar
-              :likes="fl.likes"
-              :like-target="fl.likeTarget"
-              :allow-add="scope === 'topic'"
-            />
+            <template v-else>
+              <!-- 楼层富文本正文 -->
+              <div
+                class="rich-body"
+                @click="(e) => onRichBodyClick(e, fl.id)"
+                v-html="fl.contentHtml"
+              />
 
-            <!-- 楼中楼树（超过 5 条智能折叠中间层） -->
-            <div v-if="fl.subReplies.length > 0" class="sub-replies-tree">
+              <!-- 贴贴反应胶囊条 -->
+              <TopicLikeBar
+                :likes="fl.likes"
+                :like-target="fl.likeTarget"
+                :allow-add="scope === 'topic'"
+              />
+
+              <!-- 楼中楼树（超过 5 条智能折叠中间层） -->
+              <div v-if="fl.subReplies.length > 0" class="sub-replies-tree">
               <template v-for="sr in getSubSlice(fl).head" :key="sr.id">
                 <div :id="`tsu-floor-${sr.id}`" class="sub-reply-item">
                   <a :href="sr.user.url" class="sub-avatar-link">
@@ -482,6 +587,7 @@ async function handleSubSubmit() {
                 </div>
               </div>
             </div>
+            </template>
 
             <!-- 内联楼中楼回复框 -->
             <div v-if="activeSubTarget?.floorId === fl.id" class="inline-sub-composer">
@@ -491,7 +597,20 @@ async function handleSubSubmit() {
                   <X :size="13" />
                 </button>
               </div>
+              <div class="bbcode-bar">
+                <button
+                  v-for="tool in BBCODE_TOOLS"
+                  :key="tool.label"
+                  type="button"
+                  class="bb-btn"
+                  :title="tool.title"
+                  @click="insertBbcode(tool.open, tool.close, true)"
+                >
+                  {{ tool.label }}
+                </button>
+              </div>
               <textarea
+                ref="subTextareaRef"
                 v-model="subDraft"
                 name="tsugumi-sub-reply"
                 rows="3"
@@ -509,17 +628,31 @@ async function handleSubSubmit() {
                     <Smile :size="14" />
                     <span>bgm表情</span>
                   </button>
-                  <div v-if="showSubStickers" class="sticker-tray">
-                    <button
-                      v-for="st in TV_STICKERS"
-                      :key="st.code"
-                      type="button"
-                      class="sticker-cell"
-                      :title="st.code"
-                      @click="appendSticker(st.code, true)"
-                    >
-                      <img :src="emojiUrl(st.tv)" :alt="st.code">
-                    </button>
+                  <div v-if="showSubStickers" class="sticker-tray is-multi">
+                    <div class="sticker-tabs">
+                      <button
+                        v-for="g in STICKER_GROUPS"
+                        :key="g.id"
+                        type="button"
+                        class="st-tab"
+                        :class="{ 'is-active': stickerTab === g.id }"
+                        @click="stickerTab = g.id"
+                      >
+                        {{ g.label }}
+                      </button>
+                    </div>
+                    <div class="sticker-grid">
+                      <button
+                        v-for="st in activeStickerItems"
+                        :key="st.code"
+                        type="button"
+                        class="sticker-cell"
+                        :title="st.code"
+                        @click="appendSticker(st.code, true)"
+                      >
+                        <img :src="smileAssetUrl(st.path)" :alt="st.code" loading="lazy">
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -551,7 +684,21 @@ async function handleSubSubmit() {
         <small>支持 Bangumi BBCode 与 (bgm38) 表情语法，⌘/Ctrl + Enter 快捷发布</small>
       </div>
 
+      <div class="bbcode-bar">
+        <button
+          v-for="tool in BBCODE_TOOLS"
+          :key="tool.label"
+          type="button"
+          class="bb-btn"
+          :title="tool.title"
+          @click="insertBbcode(tool.open, tool.close, false)"
+        >
+          {{ tool.label }}
+        </button>
+      </div>
+
       <textarea
+        ref="mainTextareaRef"
         v-model="mainDraft"
         name="tsugumi-main-reply"
         rows="4"
@@ -568,20 +715,34 @@ async function handleSubSubmit() {
             @click="showMainStickers = !showMainStickers"
           >
             <Smile :size="14" />
-            <span>电视娘表情</span>
+            <span>Bangumi 表情</span>
           </button>
 
-          <div v-if="showMainStickers" class="sticker-tray">
-            <button
-              v-for="st in TV_STICKERS"
-              :key="st.code"
-              type="button"
-              class="sticker-cell"
-              :title="st.code"
-              @click="appendSticker(st.code, false)"
-            >
-              <img :src="emojiUrl(st.tv)" :alt="st.code">
-            </button>
+          <div v-if="showMainStickers" class="sticker-tray is-multi">
+            <div class="sticker-tabs">
+              <button
+                v-for="g in STICKER_GROUPS"
+                :key="g.id"
+                type="button"
+                class="st-tab"
+                :class="{ 'is-active': stickerTab === g.id }"
+                @click="stickerTab = g.id"
+              >
+                {{ g.label }}
+              </button>
+            </div>
+            <div class="sticker-grid">
+              <button
+                v-for="st in activeStickerItems"
+                :key="st.code"
+                type="button"
+                class="sticker-cell"
+                :title="st.code"
+                @click="appendSticker(st.code, false)"
+              >
+                <img :src="smileAssetUrl(st.path)" :alt="st.code" loading="lazy">
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1111,5 +1272,97 @@ async function handleSubSubmit() {
   to {
     transform: rotate(360deg);
   }
+}
+
+.floor-collapse-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  color: var(--tsu-text-3);
+  background: transparent;
+}
+
+.floor-collapse-btn:hover {
+  color: var(--tsu-text-1);
+  background: var(--tsu-surface-subtle);
+}
+
+.floor-collapsed-bar {
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: var(--tsu-surface-subtle);
+  border: 1px dashed var(--tsu-border);
+  font-size: 12px;
+  color: var(--tsu-text-3);
+  text-align: left;
+  width: fit-content;
+}
+
+.floor-collapsed-bar:hover {
+  color: var(--tsu-primary-ink);
+  border-color: var(--tsu-primary);
+}
+
+.bbcode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.bb-btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  background: var(--tsu-surface-subtle);
+  border: 1px solid var(--tsu-border);
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--tsu-text-2);
+}
+
+.bb-btn:hover {
+  color: var(--tsu-primary-ink);
+  border-color: var(--tsu-primary);
+}
+
+.sticker-tray.is-multi {
+  width: 316px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--tsu-surface);
+  border: 1px solid var(--tsu-border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+}
+
+.sticker-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--tsu-border);
+  padding-bottom: 6px;
+}
+
+.st-tab {
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 640;
+  color: var(--tsu-text-2);
+}
+
+.st-tab.is-active {
+  background: var(--tsu-primary);
+  color: #fff;
+}
+
+.sticker-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+  max-height: 196px;
+  overflow-y: auto;
 }
 </style>
