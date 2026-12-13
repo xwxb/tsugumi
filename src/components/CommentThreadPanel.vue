@@ -9,14 +9,23 @@
  * - 支持任意楼层/楼中楼内联回复与底部快捷回帖（内置常用电视娘表情面板）。
  */
 import {
+  Bold,
   ChevronDown,
   ChevronRight,
+  Code,
+  EyeOff,
+  Image,
+  Italic,
+  Link2,
   Loader2,
   MessageSquare,
+  Quote,
   Reply,
   Search,
   Send,
   Smile,
+  Strikethrough,
+  Underline,
   X,
 } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
@@ -107,13 +116,20 @@ const activeStickerItems = computed(() => {
   return STICKER_GROUPS.find(g => g.id === stickerTab.value)?.items || STICKER_GROUPS[0].items
 })
 
-const BBCODE_TOOLS = [
-  { label: 'B', title: '加粗 [b]', open: '[b]', close: '[/b]' },
-  { label: 'S', title: '删除线 [s]', open: '[s]', close: '[/s]' },
-  { label: 'U', title: '下划线 [u]', open: '[u]', close: '[/u]' },
-  { label: '黑幕', title: '防剧透黑幕 [mask]', open: '[mask]', close: '[/mask]' },
-  { label: '引用', title: '引用 [quote]', open: '[quote]', close: '[/quote]' },
-  { label: '链接', title: '链接 [url]', open: '[url=]', close: '[/url]' },
+const BBCODE_GROUPS = [
+  [
+    { id: 'b', icon: Bold, title: '加粗 [b]', open: '[b]', close: '[/b]' },
+    { id: 'i', icon: Italic, title: '斜体 [i]', open: '[i]', close: '[/i]' },
+    { id: 'u', icon: Underline, title: '下划线 [u]', open: '[u]', close: '[/u]' },
+    { id: 's', icon: Strikethrough, title: '删除线 [s]', open: '[s]', close: '[/s]' },
+    { id: 'mask', icon: EyeOff, title: '黑幕 [mask]', open: '[mask]', close: '[/mask]' },
+  ],
+  [
+    { id: 'quote', icon: Quote, title: '引用 [quote]', open: '[quote]', close: '[/quote]' },
+    { id: 'url', icon: Link2, title: '链接 [url]', open: '[url=]', close: '[/url]' },
+    { id: 'img', icon: Image, title: '图片 [img]', open: '[img]', close: '[/img]' },
+    { id: 'code', icon: Code, title: '代码 [code]', open: '[code]', close: '[/code]' },
+  ],
 ]
 
 watch(
@@ -598,16 +614,20 @@ async function handleSubSubmit() {
                 </button>
               </div>
               <div class="bbcode-bar">
-                <button
-                  v-for="tool in BBCODE_TOOLS"
-                  :key="tool.label"
-                  type="button"
-                  class="bb-btn"
-                  :title="tool.title"
-                  @click="insertBbcode(tool.open, tool.close, true)"
-                >
-                  {{ tool.label }}
-                </button>
+                <template v-for="(grp, gIdx) in BBCODE_GROUPS" :key="gIdx">
+                  <span v-if="gIdx > 0" class="bb-sep" />
+                  <button
+                    v-for="tool in grp"
+                    :key="tool.id"
+                    type="button"
+                    class="bb-btn"
+                    :title="tool.title"
+                    :aria-label="tool.title"
+                    @click="insertBbcode(tool.open, tool.close, true)"
+                  >
+                    <component :is="tool.icon" :size="14" :stroke-width="2.1" />
+                  </button>
+                </template>
               </div>
               <textarea
                 ref="subTextareaRef"
@@ -684,16 +704,20 @@ async function handleSubSubmit() {
       </div>
 
       <div class="bbcode-bar">
-        <button
-          v-for="tool in BBCODE_TOOLS"
-          :key="tool.label"
-          type="button"
-          class="bb-btn"
-          :title="tool.title"
-          @click="insertBbcode(tool.open, tool.close, false)"
-        >
-          {{ tool.label }}
-        </button>
+        <template v-for="(grp, gIdx) in BBCODE_GROUPS" :key="gIdx">
+          <span v-if="gIdx > 0" class="bb-sep" />
+          <button
+            v-for="tool in grp"
+            :key="tool.id"
+            type="button"
+            class="bb-btn"
+            :title="tool.title"
+            :aria-label="tool.title"
+            @click="insertBbcode(tool.open, tool.close, false)"
+          >
+            <component :is="tool.icon" :size="14" :stroke-width="2.1" />
+          </button>
+        </template>
       </div>
 
       <textarea
@@ -1311,25 +1335,38 @@ async function handleSubSubmit() {
 }
 
 .bbcode-bar {
-  display: flex;
+  display: inline-flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 2px;
+  padding: 3px 4px;
+  width: fit-content;
+  border-radius: var(--radius-md);
+  background: var(--tsu-surface-subtle);
+  border: 1px solid var(--tsu-border);
+}
+
+.bb-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 4px;
+  background: var(--tsu-border);
 }
 
 .bb-btn {
-  height: 24px;
-  padding: 0 8px;
+  width: 26px;
+  height: 26px;
   border-radius: var(--radius-sm);
-  background: var(--tsu-surface-subtle);
-  border: 1px solid var(--tsu-border);
-  font-size: 11.5px;
-  font-weight: 650;
+  background: transparent;
   color: var(--tsu-text-2);
+  display: inline-grid;
+  place-items: center;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .bb-btn:hover {
+  background: var(--tsu-primary-soft);
   color: var(--tsu-primary-ink);
-  border-color: var(--tsu-primary);
 }
 
 .sticker-tray.is-multi {
