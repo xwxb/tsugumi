@@ -209,8 +209,7 @@ onUnmounted(() => {
         title="贴个表情"
         @click.stop="pickerOpen = !pickerOpen"
       >
-        <SmilePlus :size="size === 'sm' ? 12 : 13" />
-        <span v-if="likes.length === 0">贴贴</span>
+        <SmilePlus :size="size === 'sm' ? 13 : 14" />
       </button>
 
       <div v-if="pickerOpen" class="like-Reaction-popover" @click.stop>

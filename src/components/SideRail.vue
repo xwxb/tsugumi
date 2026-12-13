@@ -222,7 +222,6 @@ function openHistorySubject(id: string) {
               @click="store.clearSubjectHistory()"
             >
               <Trash2 :size="13" />
-              <span>清空</span>
             </button>
             <button type="button" class="pop-close" @click="store.historyOpen = false">
               <X :size="15" />

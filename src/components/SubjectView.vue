@@ -640,7 +640,7 @@ const categoryBadgeLabel = computed(() => {
                 v-model="draftCollection.comment"
                 name="tsugumi-collect-comment"
                 class="cp-textarea"
-                placeholder="记下当下的观感或备忘..."
+                placeholder="吐槽..."
               />
 
               <div class="cp-foot">
@@ -787,7 +787,7 @@ const categoryBadgeLabel = computed(() => {
                   class="fold-toggle-btn"
                   @click="summaryFull = !summaryFull"
                 >
-                  <span>{{ summaryFull ? '收起完整简介' : '浮窗查看完整简介' }}</span>
+                  <span>{{ summaryFull ? '收起' : '完整简介' }}</span>
                   <ChevronDown :size="13" :class="{ rotated: summaryFull }" />
                 </button>
 
@@ -817,7 +817,7 @@ const categoryBadgeLabel = computed(() => {
                 <span class="tags-kicker">
                   标签（{{ sub.tags.length }}）
                 </span>
-                <span class="tags-spoiler-tip">已折叠防剧透 · 点击展开</span>
+                <span class="tags-spoiler-tip">已折叠</span>
               </div>
 
               <template v-else>
@@ -848,7 +848,7 @@ const categoryBadgeLabel = computed(() => {
                     class="md-tag more-tag-btn"
                     @click="showAllTags = !showAllTags"
                   >
-                    {{ showAllTags ? '收起次要标签' : `+${sub.tags.length - 12} 展开全部` }}
+                    {{ showAllTags ? '收起' : `+${sub.tags.length - 12}` }}
                   </button>
                 </div>
               </template>
@@ -864,12 +864,9 @@ const categoryBadgeLabel = computed(() => {
               @click="isScoreMasked && (scoreRevealed = true)"
             >
               <template v-if="isScoreMasked">
-                <div class="score-mask-box">
+                <div class="score-mask-box" title="点击查看评分">
                   <Star :size="16" />
-                  <div>
-                    <strong>全站评分已遮罩</strong>
-                    <small>点击此处临时揭晓评分与排名</small>
-                  </div>
+                  <strong>评分已隐藏</strong>
                 </div>
               </template>
 
@@ -1251,7 +1248,7 @@ const categoryBadgeLabel = computed(() => {
                   <div class="staff-toolbar">
                     <label class="staff-search">
                       <Search :size="13" />
-                      <input v-model="staffQuery" name="tsugumi-staff-query" type="text" placeholder="检索职员或集数（如 吉原 / 19）...">
+                      <input v-model="staffQuery" name="tsugumi-staff-query" type="text" placeholder="筛选职员或集数...">
                       <button v-if="staffQuery" type="button" @click="staffQuery = ''">
                         <X :size="12" />
                       </button>

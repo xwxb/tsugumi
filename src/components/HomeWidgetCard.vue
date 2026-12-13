@@ -487,7 +487,7 @@ function handleSmartLink(href: string, e?: MouseEvent) {
           @click="pinAdderOpen = true"
         >
           <Plus :size="13" />
-          <span>添加常逛条目（亦可在条目页点图钉一键钉入）</span>
+          <span>添加常逛条目</span>
         </button>
       </div>
 

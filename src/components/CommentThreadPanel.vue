@@ -394,7 +394,7 @@ async function handleSubSubmit() {
             v-model="keyword"
             name="tsugumi-thread-filter"
             type="text"
-            placeholder="筛选楼层内容或用户..."
+            placeholder="搜索楼层..."
           >
           <button v-if="keyword" type="button" @click="keyword = ''">
             <X :size="12" />
@@ -464,10 +464,10 @@ async function handleSubSubmit() {
                   v-if="replyForm.canReply || store.isDevMock"
                   type="button"
                   class="floor-reply-btn"
+                  title="回复"
                   @click="openSubReplyBox(fl)"
                 >
-                  <Reply :size="12" />
-                  <span>回复</span>
+                  <Reply :size="13" />
                 </button>
               </div>
             </div>
@@ -478,7 +478,7 @@ async function handleSubSubmit() {
               class="floor-collapsed-bar"
               @click="toggleFloorCollapse(fl.id)"
             >
-              <span>已折叠{{ fl.subReplies.length > 0 ? ` · 含 ${fl.subReplies.length} 条楼中楼` : '' }} · 点击展开</span>
+              <span>已折叠{{ fl.subReplies.length > 0 ? `（${fl.subReplies.length} 条回复）` : '' }}</span>
             </button>
 
             <template v-else>
@@ -614,7 +614,7 @@ async function handleSubSubmit() {
                 v-model="subDraft"
                 name="tsugumi-sub-reply"
                 rows="3"
-                placeholder="输入回复内容（⌘/Ctrl + Enter 发送）..."
+                placeholder="回复..."
                 @keydown.meta.enter.prevent="handleSubSubmit"
                 @keydown.ctrl.enter.prevent="handleSubSubmit"
               />
@@ -622,11 +622,11 @@ async function handleSubSubmit() {
                 <div class="sticker-wrap">
                   <button
                     type="button"
-                    class="sticker-toggle"
+                    class="sticker-toggle is-icon"
+                    title="表情"
                     @click="showSubStickers = !showSubStickers"
                   >
-                    <Smile :size="14" />
-                    <span>bgm表情</span>
+                    <Smile :size="15" />
                   </button>
                   <div v-if="showSubStickers" class="sticker-tray is-multi">
                     <div class="sticker-tabs">
@@ -680,8 +680,7 @@ async function handleSubSubmit() {
       class="main-composer-card"
     >
       <div class="mc-head">
-        <strong>参与讨论</strong>
-        <small>支持 Bangumi BBCode 与 (bgm38) 表情语法，⌘/Ctrl + Enter 快捷发布</small>
+        <strong>回复</strong>
       </div>
 
       <div class="bbcode-bar">
@@ -702,7 +701,7 @@ async function handleSubSubmit() {
         v-model="mainDraft"
         name="tsugumi-main-reply"
         rows="4"
-        placeholder="写下你的考据、观感或吐槽..."
+        placeholder="写点什么..."
         @keydown.meta.enter.prevent="handleMainSubmit"
         @keydown.ctrl.enter.prevent="handleMainSubmit"
       />
@@ -711,11 +710,11 @@ async function handleSubSubmit() {
         <div class="sticker-wrap">
           <button
             type="button"
-            class="sticker-toggle"
+            class="sticker-toggle is-icon"
+            title="表情"
             @click="showMainStickers = !showMainStickers"
           >
-            <Smile :size="14" />
-            <span>Bangumi 表情</span>
+            <Smile :size="15" />
           </button>
 
           <div v-if="showMainStickers" class="sticker-tray is-multi">
@@ -1199,6 +1198,12 @@ async function handleSubSubmit() {
 
 .sticker-wrap {
   position: relative;
+}
+
+.sticker-toggle.is-icon {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
 }
 
 .sticker-toggle {

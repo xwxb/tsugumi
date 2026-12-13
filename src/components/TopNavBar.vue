@@ -328,8 +328,7 @@ onUnmounted(() => {
                   class="pop-clear"
                   @click="store.clearSubjectHistory()"
                 >
-                  <Trash2 :size="12" />
-                  <span>清空</span>
+                  <Trash2 :size="13" />
                 </button>
                 <button type="button" class="pop-close" @click="store.historyOpen = false">
                   <X :size="14" />
