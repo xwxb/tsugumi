@@ -189,7 +189,7 @@ function handleFeedScroll(e: Event) {
 
 <template>
   <section class="tsu-rakuen">
-    <!-- 顶部超展开筛选控制栏 -->
+    <!-- 顶部超展开单行控制栏 -->
     <header class="rk-toolbar">
       <div class="rk-bar-left">
         <div class="rk-brand">
@@ -211,34 +211,6 @@ function handleFeedScroll(e: Event) {
             {{ tab.label }}
           </button>
         </nav>
-
-        <!-- 小组二级筛选胶囊 -->
-        <div v-if="isGroupStream" class="rk-sub-pills">
-          <button
-            v-for="sub in groupSubTabs"
-            :key="sub.id"
-            type="button"
-            class="rk-sub-chip"
-            :class="{ 'is-active': `${activeType}:${activeSubFilter}` === sub.id }"
-            @click="switchStream(sub.href)"
-          >
-            {{ sub.label }}
-          </button>
-        </div>
-
-        <!-- 人物二级筛选胶囊 -->
-        <div v-else-if="isMonoStream" class="rk-sub-pills">
-          <button
-            v-for="sub in monoSubTabs"
-            :key="sub.id"
-            type="button"
-            class="rk-sub-chip"
-            :class="{ 'is-active': `${activeType}:${activeSubFilter}` === sub.id }"
-            @click="switchStream(sub.href)"
-          >
-            {{ sub.label }}
-          </button>
-        </div>
       </div>
 
       <div class="rk-bar-right">
@@ -247,7 +219,7 @@ function handleFeedScroll(e: Event) {
           <input
             v-model="keyword"
             type="text"
-            placeholder="检索标题、小组或作品..."
+            placeholder="搜索讨论..."
           >
           <button v-if="keyword" type="button" class="clear-btn" @click="keyword = ''">
             <X :size="12" />
@@ -258,21 +230,11 @@ function handleFeedScroll(e: Event) {
           type="button"
           class="rk-hot-toggle tsu-pressable"
           :class="{ 'is-active': hotOnly }"
-          title="仅显示 10 条以上回复的热议帖"
+          title="仅看热议（10+ 回复）"
+          aria-label="仅看热议"
           @click="hotOnly = !hotOnly"
         >
-          <Flame :size="13" />
-          <span>热议</span>
-        </button>
-
-        <button
-          type="button"
-          class="rk-refresh-btn tsu-pressable"
-          :disabled="store.rakuenLoading"
-          title="刷新讨论列表"
-          @click="refreshCurrentStream"
-        >
-          <RefreshCw :size="14" :class="{ spin: store.rakuenLoading }" />
+          <Flame :size="14" />
         </button>
       </div>
     </header>
@@ -285,10 +247,44 @@ function handleFeedScroll(e: Event) {
           <span class="feed-count tsu-tabular">
             {{ filteredItems.length }} 条讨论
           </span>
-          <span v-if="store.rakuenLoading" class="feed-sync-hint">
-            <Loader2 :size="12" class="spin" />
-            更新中
-          </span>
+          <div class="feed-head-actions">
+            <button
+              type="button"
+              class="rk-refresh-btn tsu-pressable"
+              :disabled="store.rakuenLoading"
+              title="刷新列表"
+              aria-label="刷新列表"
+              @click="refreshCurrentStream"
+            >
+              <RefreshCw :size="13" :class="{ spin: store.rakuenLoading }" />
+            </button>
+          </div>
+        </div>
+
+        <!-- 小组 / 人物二级筛选条（内嵌在左侧列表顶部，不撑爆顶栏） -->
+        <div v-if="isGroupStream" class="rk-sub-bar">
+          <button
+            v-for="sub in groupSubTabs"
+            :key="sub.id"
+            type="button"
+            class="rk-sub-chip"
+            :class="{ 'is-active': `${activeType}:${activeSubFilter}` === sub.id }"
+            @click="switchStream(sub.href)"
+          >
+            {{ sub.label }}
+          </button>
+        </div>
+        <div v-else-if="isMonoStream" class="rk-sub-bar">
+          <button
+            v-for="sub in monoSubTabs"
+            :key="sub.id"
+            type="button"
+            class="rk-sub-chip"
+            :class="{ 'is-active': `${activeType}:${activeSubFilter}` === sub.id }"
+            @click="switchStream(sub.href)"
+          >
+            {{ sub.label }}
+          </button>
         </div>
 
         <div v-if="store.rakuenLoading && !pageData" class="feed-empty">
@@ -512,10 +508,10 @@ function handleFeedScroll(e: Event) {
   gap: 14px;
 }
 
-/* 顶部超展开筛选栏 */
+/* 顶部超展开单行控制栏 */
 .rk-toolbar {
-  padding: 10px 16px;
-  border-radius: var(--radius-xl);
+  padding: 8px 14px;
+  border-radius: var(--radius-lg);
   background: var(--tsu-surface);
   border: 1px solid var(--tsu-border);
   box-shadow: var(--tsu-shadow-sm);
@@ -523,22 +519,41 @@ function handleFeedScroll(e: Event) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
-.rk-bar-left,
+@media (max-width: 860px) {
+  .rk-toolbar {
+    flex-wrap: wrap;
+  }
+}
+
+.rk-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.rk-bar-left::-webkit-scrollbar {
+  display: none;
+}
+
 .rk-bar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .rk-brand {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding-right: 6px;
+  padding-right: 4px;
+  flex-shrink: 0;
 }
 
 .rk-ico {
@@ -546,27 +561,29 @@ function handleFeedScroll(e: Event) {
 }
 
 .rk-brand h1 {
-  font-size: 15px;
-  font-weight: 780;
+  font-size: 14.5px;
+  font-weight: 760;
   color: var(--tsu-text-1);
+  white-space: nowrap;
 }
 
 .rk-primary-tabs {
   display: inline-flex;
-  padding: 3px;
-  border-radius: var(--radius-pill);
+  padding: 2px;
+  border-radius: var(--radius-md);
   background: var(--tsu-surface-subtle);
   gap: 2px;
-  flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .rk-tab-btn {
   height: 28px;
-  padding: 0 12px;
-  border-radius: var(--radius-pill);
+  padding: 0 11px;
+  border-radius: var(--radius-sm);
   font-size: 12.5px;
   font-weight: 590;
   color: var(--tsu-text-2);
+  white-space: nowrap;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
@@ -578,22 +595,24 @@ function handleFeedScroll(e: Event) {
   background: var(--tsu-surface);
   color: var(--tsu-primary-ink);
   font-weight: 700;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
-.rk-sub-pills {
-  display: inline-flex;
+.rk-sub-bar {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--tsu-border);
+  background: color-mix(in srgb, var(--tsu-surface-subtle) 55%, transparent);
+  display: flex;
   align-items: center;
   gap: 4px;
-  padding-left: 6px;
-  border-left: 1px solid var(--tsu-border);
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .rk-sub-chip {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: var(--radius-pill);
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
   font-size: 11.5px;
   font-weight: 580;
   color: var(--tsu-text-3);
@@ -612,10 +631,10 @@ function handleFeedScroll(e: Event) {
 }
 
 .rk-search-input {
-  width: 210px;
-  height: 32px;
-  padding: 0 8px 0 10px;
-  border-radius: var(--radius-pill);
+  width: 196px;
+  height: 30px;
+  padding: 0 8px 0 9px;
+  border-radius: var(--radius-md);
   background: var(--tsu-surface-subtle);
   border: 1px solid transparent;
   display: flex;
@@ -643,23 +662,24 @@ function handleFeedScroll(e: Event) {
 .clear-btn {
   width: 18px;
   height: 18px;
-  border-radius: 50%;
+  border-radius: var(--radius-sm);
   display: grid;
   place-items: center;
   color: var(--tsu-text-3);
 }
 
 .rk-hot-toggle {
-  height: 32px;
-  padding: 0 11px;
-  border-radius: var(--radius-pill);
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md);
   background: var(--tsu-surface-subtle);
   color: var(--tsu-text-2);
-  font-size: 12px;
-  font-weight: 620;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  display: inline-grid;
+  place-items: center;
+}
+
+.rk-hot-toggle:hover {
+  color: var(--tsu-text-1);
 }
 
 .rk-hot-toggle.is-active {
@@ -667,18 +687,24 @@ function handleFeedScroll(e: Event) {
   color: var(--tsu-primary-ink);
 }
 
+.feed-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .rk-refresh-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--tsu-surface-subtle);
-  color: var(--tsu-text-2);
-  display: grid;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--tsu-text-3);
+  display: inline-grid;
   place-items: center;
 }
 
 .rk-refresh-btn:hover {
-  background: var(--tsu-primary-soft);
+  background: var(--tsu-surface-subtle);
   color: var(--tsu-primary-ink);
 }
 
