@@ -17,6 +17,7 @@ import {
 } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import {
+  type NotifyDisplayMode,
   type RandomEntryPosition,
   type ScoreDisplayMode,
   type SectionDisplayMode,
@@ -97,6 +98,12 @@ async function openDesktopWorkshop() {
   store.widgetEditMode = true
   store.widgetCatalogOpen = true
 }
+
+const notifyModeOptions: Array<{ id: NotifyDisplayMode, label: string, tip: string }> = [
+  { id: 'both', label: '铃铛 + 春菜', tip: '同时保留导航栏未读角标铃铛与原站右下角 Bangumi 娘（春菜）提醒' },
+  { id: 'bell', label: '仅铃铛角标', tip: '仅在侧栏/顶栏显示电波提醒铃铛与实时未读角标，隐藏右下角春菜' },
+  { id: 'ukagaka', label: '仅原版春菜', tip: '仅还原右下角 Bangumi 娘（春菜）与原站电波气泡，保持导航栏极简' },
+]
 
 const harmonyOptions: Array<{ id: ColorHarmonyMode, label: string, tip: string }> = [
   { id: 'linger', label: '余韵联动', tip: '条目页随封面派生色阶，回到主页自动延续上一条目的柔和余韵' },
@@ -454,6 +461,25 @@ function selectCustomColor(e: Event) {
               <span>还原</span>
             </button>
           </div>
+        </div>
+
+        <div class="harmony-block">
+          <span class="sec-title">通知提醒方式</span>
+          <div class="seg-group full">
+            <button
+              v-for="opt in notifyModeOptions"
+              :key="opt.id"
+              type="button"
+              class="seg-btn"
+              :class="{ 'is-active': store.settings.notifyDisplayMode === opt.id }"
+              @click="store.settings.notifyDisplayMode = opt.id"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+          <p class="sec-hint">
+            {{ notifyModeOptions.find(x => x.id === store.settings.notifyDisplayMode)?.tip }}
+          </p>
         </div>
 
         <div class="css-block">

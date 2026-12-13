@@ -110,13 +110,15 @@ function openHistorySubject(id: string) {
         </a>
 
         <a
+          v-if="store.showNotifyBell"
           href="/notify/all"
           class="rail-btn tsu-pressable"
-          :title="store.activeUser.notifyCount > 0 ? `电波提醒 (${store.activeUser.notifyCount} 条未读)` : '电波提醒'"
+          :class="{ 'has-unread': store.notifyBadgeCount > 0 }"
+          :title="store.notifyTooltip"
           @click="closePopovers"
         >
           <Bell :size="18" :stroke-width="2" />
-          <span v-if="store.activeUser.notifyCount > 0" class="rail-badge tsu-tabular">{{ store.activeUser.notifyCount > 99 ? '99+' : store.activeUser.notifyCount }}</span>
+          <span v-if="store.notifyBadgeCount > 0" class="rail-badge tsu-tabular">{{ store.notifyBadgeCount > 99 ? '99+' : store.notifyBadgeCount }}</span>
         </a>
 
         <button
@@ -319,6 +321,10 @@ function openHistorySubject(id: string) {
   color: var(--tsu-primary-ink);
 }
 
+.rail-btn.has-unread {
+  color: #e15b64;
+}
+
 .rail-badge {
   position: absolute;
   top: 3px;
@@ -333,7 +339,7 @@ function openHistorySubject(id: string) {
   font-weight: 760;
   line-height: 15px;
   text-align: center;
-  box-shadow: 0 2px 6px rgba(225, 91, 100, 0.38);
+  box-shadow: 0 0 0 2px var(--tsu-surface), 0 2px 6px rgba(225, 91, 100, 0.42);
 }
 
 .rail-sep {

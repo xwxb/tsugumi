@@ -481,3 +481,40 @@ export async function fetchFullCalendar(watchingIds: Set<string>): Promise<Recor
   }
   return map
 }
+
+export interface NotifySummary {
+  notifyCount: number
+  pmCount: number
+  totalCount: number
+  ignoreAllUrl: string
+}
+
+/**
+ * 拉取 Bangumi 原站实时电波提醒与站内短信未读数 (`/json/notify`)
+ */
+export async function fetchNotifySummary(): Promise<NotifySummary> {
+  const res = await fetchWithTimeout('/json/notify', {
+    method: 'GET',
+    cache: 'no-store',
+    headers: {
+      'Accept': 'application/json, text/javascript, */*; q=0.01',
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+  })
+  const json = await res.json() as {
+    count?: number | string
+    notify_count?: number | string
+    pm_count?: number | string
+    notify_ignore_url?: string
+  }
+  const notifyCount = Number.parseInt(String(json?.notify_count ?? json?.count ?? 0), 10) || 0
+  const pmCount = Number.parseInt(String(json?.pm_count ?? 0), 10) || 0
+  return {
+    notifyCount: Math.max(0, notifyCount),
+    pmCount: Math.max(0, pmCount),
+    totalCount: Math.max(0, notifyCount) + Math.max(0, pmCount),
+    ignoreAllUrl: typeof json?.notify_ignore_url === 'string' && json.notify_ignore_url
+      ? json.notify_ignore_url
+      : '/erase/notify/all',
+  }
+}

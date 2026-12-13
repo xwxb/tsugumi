@@ -34,6 +34,7 @@ import {
 import {
   fetchFullCalendar,
   fetchGuestDocument,
+  fetchNotifySummary,
   fetchSameOriginDocument,
   fetchSameOriginHtmlAndDocument,
   fetchSubjectViaPublicApi,
@@ -102,6 +103,7 @@ import {
 
 const THEME_STORAGE_KEY = 'tsugumi:theme'
 const DISABLED_STORAGE_KEY = 'tsugumi:use-native'
+const NOTIFY_MODE_STORAGE_KEY = 'tsugumi:notify-mode'
 const SETTINGS_STORAGE_KEY = 'tsugumi:settings:v2_4'
 const PREV_SETTINGS_KEYS = ['tsugumi:settings:v2_3', 'tsugumi:settings:v2_2', 'tsugumi:settings:v2_1', 'tsugumi:settings:v2']
 const HISTORY_STORAGE_KEY = 'tsugumi:history:v2'
@@ -116,6 +118,7 @@ export type UserOverviewSectionId = 'bio' | 'stats' | 'capsule' | 'blogsAndIndex
 export type QuickRankChannel = 'anime' | 'book' | 'game' | 'music' | 'real'
 export type SectionDisplayMode = 'open' | 'collapsed' | 'hidden'
 export type ScoreDisplayMode = 'visible' | 'masked' | 'hidden'
+export type NotifyDisplayMode = 'both' | 'bell' | 'ukagaka'
 export type SubjectSectionId =
   | 'episodes'
   | 'summary'
@@ -143,6 +146,7 @@ export interface PersistedSettings {
   widgets: InstalledWidget[]
   scoreMode: ScoreDisplayMode
   zenMute: boolean
+  notifyDisplayMode: NotifyDisplayMode
   subjectSections: Record<SubjectSectionId, SectionDisplayMode>
   customCss: string
 }
@@ -173,6 +177,7 @@ function createDefaultSettings(): PersistedSettings {
     widgets: createDefaultInstalledWidgets(),
     scoreMode: 'visible',
     zenMute: false,
+    notifyDisplayMode: 'both',
     subjectSections: {
       episodes: 'open',
       summary: 'open',
@@ -252,6 +257,9 @@ function loadPersistedSettings(): PersistedSettings {
       ...defaults,
       ...parsed,
       randomEntryPos: validPos,
+      notifyDisplayMode: (parsed.notifyDisplayMode === 'bell' || parsed.notifyDisplayMode === 'ukagaka' || parsed.notifyDisplayMode === 'both')
+        ? parsed.notifyDisplayMode
+        : defaults.notifyDisplayMode,
       browserLayout: validBrowserLayout,
       userCollectionLayout: validUserColLayout,
       userOverviewSections: {
@@ -389,17 +397,30 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
   const toasts = ref<ToastMessage[]>([])
   let toastSeq = 1
 
+  const liveNotifyCount = ref<number | null>(null)
+  const livePmCount = ref<number>(0)
+  let notifyPollTimer: ReturnType<typeof setInterval> | null = null
+  let notifyVisibilityBound = false
+
   watch(
     settings,
     (val) => {
       try {
         localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(val))
+        localStorage.setItem(NOTIFY_MODE_STORAGE_KEY, val.notifyDisplayMode)
       }
       catch {
         // ignore quota errors
       }
     },
     { deep: true },
+  )
+
+  watch(
+    () => settings.notifyDisplayMode,
+    () => {
+      syncDocumentFlags()
+    },
   )
 
   watch(
@@ -597,12 +618,74 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     return false
   }
 
+  const notifyBadgeCount = computed(() => {
+    const baseNotify = liveNotifyCount.value !== null ? liveNotifyCount.value : activeUser.value.notifyCount
+    return Math.max(0, baseNotify) + Math.max(0, livePmCount.value)
+  })
+
+  const showNotifyBell = computed(() => {
+    return settings.notifyDisplayMode === 'both' || settings.notifyDisplayMode === 'bell'
+  })
+
+  const notifyTooltip = computed(() => {
+    const nCount = liveNotifyCount.value !== null ? liveNotifyCount.value : activeUser.value.notifyCount
+    const pCount = livePmCount.value
+    if (nCount <= 0 && pCount <= 0)
+      return '电波提醒'
+    const parts: string[] = []
+    if (nCount > 0)
+      parts.push(`${nCount} 条电波提醒`)
+    if (pCount > 0)
+      parts.push(`${pCount} 条站内短信`)
+    return parts.join(' · ')
+  })
+
+  async function refreshNotifyStatus() {
+    if (isDevMock.value || useNativeUI.value || !activeUser.value.isLoggedIn)
+      return
+    try {
+      const summary = await fetchNotifySummary()
+      liveNotifyCount.value = summary.notifyCount
+      livePmCount.value = summary.pmCount
+      if (sessionUser.value) {
+        sessionUser.value = {
+          ...sessionUser.value,
+          notifyCount: summary.notifyCount,
+        }
+      }
+    }
+    catch {
+      // ignore transient network errors
+    }
+  }
+
+  function startNotifyPolling() {
+    if (isDevMock.value || useNativeUI.value)
+      return
+    refreshNotifyStatus()
+    if (!notifyPollTimer && typeof window !== 'undefined') {
+      notifyPollTimer = setInterval(() => {
+        if (document.visibilityState === 'visible')
+          refreshNotifyStatus()
+      }, 90_000)
+    }
+    if (!notifyVisibilityBound && typeof document !== 'undefined') {
+      notifyVisibilityBound = true
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible')
+          refreshNotifyStatus()
+      })
+    }
+  }
+
   function syncDocumentFlags() {
     const root = document.documentElement
     root.setAttribute('data-tsu-theme', isDark.value ? 'dark' : 'light')
     const route = matchTsugumiRoute(window.location.pathname, window.location.search)
     const shouldTakeover = isDevMock.value || (Boolean(route) && !useNativeUI.value)
     root.classList.toggle('tsugumi-takeover', shouldTakeover)
+    const showUkagaka = shouldTakeover && (settings.notifyDisplayMode === 'both' || settings.notifyDisplayMode === 'ukagaka')
+    root.classList.toggle('tsugumi-show-ukagaka', showUkagaka)
   }
 
   function toggleTheme() {
@@ -1210,6 +1293,7 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
       return
     }
     rememberSessionUser(parseUserProfile(document))
+    startNotifyPolling()
     const route = matchTsugumiRoute(window.location.pathname, window.location.search)
     if (!route) {
       syncDocumentFlags()
@@ -2492,6 +2576,10 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     commentExhaustedMap,
     toasts,
     syncDocumentFlags,
+    notifyBadgeCount,
+    notifyTooltip,
+    showNotifyBell,
+    refreshNotifyStatus,
     toggleTheme,
     setDark,
     clearLingerAccent,

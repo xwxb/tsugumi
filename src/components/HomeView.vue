@@ -437,13 +437,13 @@ function onSearchEnter() {
           </h1>
 
           <a
-            v-if="store.activeUser.notifyCount > 0"
+            v-if="store.notifyBadgeCount > 0"
             href="/notify/all"
             class="notify-pill tsu-tabular"
-            title="未读电波提醒"
+            :title="store.notifyTooltip"
           >
             <Bell :size="12" />
-            <span>{{ store.activeUser.notifyCount }}</span>
+            <span>{{ store.notifyBadgeCount > 99 ? '99+' : store.notifyBadgeCount }}</span>
           </a>
           <a
             v-if="!store.activeUser.isLoggedIn && !store.isDevMock"

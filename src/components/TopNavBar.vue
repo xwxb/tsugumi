@@ -375,12 +375,14 @@ onUnmounted(() => {
       </div>
 
       <a
+        v-if="store.showNotifyBell"
         href="/notify/all"
         class="tn-ico-btn tsu-pressable"
-        :title="store.activeUser.notifyCount > 0 ? `电波提醒 (${store.activeUser.notifyCount} 条未读)` : '电波提醒'"
+        :class="{ 'has-unread': store.notifyBadgeCount > 0 }"
+        :title="store.notifyTooltip"
       >
         <Bell :size="15" />
-        <span v-if="store.activeUser.notifyCount > 0" class="tn-notify-badge tsu-tabular">{{ store.activeUser.notifyCount > 99 ? '99+' : store.activeUser.notifyCount }}</span>
+        <span v-if="store.notifyBadgeCount > 0" class="tn-notify-badge tsu-tabular">{{ store.notifyBadgeCount > 99 ? '99+' : store.notifyBadgeCount }}</span>
       </a>
 
       <a
@@ -760,6 +762,10 @@ onUnmounted(() => {
   height: 22px;
   border-radius: 50%;
   object-fit: cover;
+}
+
+.tn-ico-btn.has-unread {
+  color: #e15b64;
 }
 
 .tn-notify-badge {

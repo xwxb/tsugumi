@@ -19,6 +19,7 @@ import { matchTsugumiRoute } from '~/utils/url'
 
 const DISABLED_STORAGE_KEY = 'tsugumi:use-native'
 const THEME_STORAGE_KEY = 'tsugumi:theme'
+const NOTIFY_MODE_STORAGE_KEY = 'tsugumi:notify-mode'
 
 function isTopWindow(): boolean {
   try {
@@ -60,6 +61,10 @@ function applyImmediateDocumentStartGuard() {
   document.documentElement.setAttribute('data-tsu-theme', prefersDark ? 'dark' : 'light')
   if (route && !useNative) {
     document.documentElement.classList.add('tsugumi-takeover')
+    const savedNotifyMode = localStorage.getItem(NOTIFY_MODE_STORAGE_KEY) || 'both'
+    if (savedNotifyMode === 'both' || savedNotifyMode === 'ukagaka') {
+      document.documentElement.classList.add('tsugumi-show-ukagaka')
+    }
   }
 }
 

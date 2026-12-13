@@ -105,8 +105,20 @@ html.tsugumi-takeover {
 html.tsugumi-takeover[data-tsu-theme="dark"] {
   background-color: #131612 !important;
 }
-html.tsugumi-takeover body > :not(#tsugumi) {
+html.tsugumi-takeover:not(.tsugumi-show-ukagaka) body > :not(#tsugumi) {
   display: none !important;
+}
+html.tsugumi-takeover.tsugumi-show-ukagaka body > :not(#tsugumi):not(#robot):not(#TB_overlay):not(#TB_window) {
+  display: none !important;
+}
+html.tsugumi-takeover.tsugumi-show-ukagaka body > #robot {
+  z-index: 950 !important;
+}
+html.tsugumi-takeover.tsugumi-show-ukagaka body > #TB_overlay {
+  z-index: 99980 !important;
+}
+html.tsugumi-takeover.tsugumi-show-ukagaka body > #TB_window {
+  z-index: 99990 !important;
 }
 html.tsugumi-takeover body {
   margin: 0 !important;
