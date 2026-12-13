@@ -11,7 +11,7 @@
 import {
   Bold,
   ChevronDown,
-  ChevronRight,
+  Columns2,
   Code,
   EyeOff,
   Image,
@@ -62,7 +62,6 @@ const sortMode = ref<'asc' | 'desc' | 'replies' | 'likes'>('asc')
 const keyword = ref('')
 const highlightedFloorId = ref('')
 const expandedSubMap = reactive<Record<string, boolean>>({})
-const collapsedFloors = reactive<Record<string, boolean>>({})
 const revealedMaskSet = reactive<Record<string, boolean>>({})
 
 // 主回帖与内联楼中楼回复状态
@@ -70,6 +69,7 @@ const mainDraft = ref('')
 const mainTextareaRef = ref<HTMLTextAreaElement | null>(null)
 const mainSubmitting = ref(false)
 const showMainStickers = ref(false)
+const showMainPreview = ref(true)
 
 const activeSubTarget = ref<{ floorId: string, meta: TopicReplyTargetMeta } | null>(null)
 const subDraft = ref('')
@@ -142,7 +142,6 @@ watch(
     activeSubTarget.value = null
     subDraft.value = ''
     for (const k of Object.keys(expandedSubMap)) delete expandedSubMap[k]
-    for (const k of Object.keys(collapsedFloors)) delete collapsedFloors[k]
   },
 )
 
@@ -251,9 +250,58 @@ function smileAssetUrl(path: string): string {
   return normalizeBgmAssetUrl(path)
 }
 
-function toggleFloorCollapse(floorId: string) {
-  collapsedFloors[floorId] = !collapsedFloors[floorId]
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 }
+
+function resolveSmilePathByNum(num: number): string | null {
+  if (num >= 1 && num <= 23) {
+    const ext = GIF_SMILE_IDS.has(num) ? 'gif' : 'png'
+    return `/img/smiles/bgm/${String(num).padStart(2, '0')}.${ext}`
+  }
+  if (num >= 24 && num <= 125) {
+    return `/img/smiles/tv/${String(num - 23).padStart(2, '0')}.gif`
+  }
+  if (num >= 200 && num <= 238) {
+    return `/img/smiles/tv_vs/bgm_${num}.png`
+  }
+  if (num >= 500 && num <= 529) {
+    const ext = GIF_SMILE_IDS.has(num) ? 'gif' : 'png'
+    return `/img/smiles/tv_500/bgm_${num}.${ext}`
+  }
+  return null
+}
+
+function renderBbcodePreview(raw: string): string {
+  if (!raw.trim())
+    return ''
+  let html = escapeHtml(raw)
+  html = html.replace(/\[code\]([\s\S]*?)\[\/code\]/gi, (_, c) => `<pre class="pv-code"><code>${c}</code></pre>`)
+  html = html.replace(/\[quote\]([\s\S]*?)\[\/quote\]/gi, '<blockquote class="quote">$1</blockquote>')
+  html = html.replace(/\[b\]([\s\S]*?)\[\/b\]/gi, '<strong>$1</strong>')
+  html = html.replace(/\[i\]([\s\S]*?)\[\/i\]/gi, '<em>$1</em>')
+  html = html.replace(/\[u\]([\s\S]*?)\[\/u\]/gi, '<span style="text-decoration:underline">$1</span>')
+  html = html.replace(/\[s\]([\s\S]*?)\[\/s\]/gi, '<del>$1</del>')
+  html = html.replace(/\[mask\]([\s\S]*?)\[\/mask\]/gi, '<span class="tsu-text-mask">$1</span>')
+  html = html.replace(/\[url=([^\]]+)\]([\s\S]*?)\[\/url\]/gi, (_, href, label) => {
+    const safeHref = /^https?:\/\//i.test(href) ? href : '#'
+    return `<a href="${safeHref}" target="_blank" rel="noopener noreferrer">${label}</a>`
+  })
+  html = html.replace(/\[url\](https?:\/\/[^\[]+)\[\/url\]/gi, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>')
+  html = html.replace(/\[img\](https?:\/\/[^\[]+)\[\/img\]/gi, '<img src="$1" alt="" class="pv-img" loading="lazy">')
+  html = html.replace(/\(bgm(\d{1,3})\)/g, (full, n) => {
+    const path = resolveSmilePathByNum(Number.parseInt(n, 10))
+    return path ? `<img src="${smileAssetUrl(path)}" alt="${full}" class="smile">` : full
+  })
+  return html.replace(/\r?\n/g, '<br>')
+}
+
+const mainPreviewHtml = computed(() => renderBbcodePreview(mainDraft.value))
 
 function insertBbcode(openTag: string, closeTag: string, isSub: boolean) {
   const el = isSub ? subTextareaRef.value : mainTextareaRef.value
@@ -468,15 +516,6 @@ async function handleSubSubmit() {
                 <span class="floor-num">{{ fl.floor }}</span>
                 <span v-if="fl.time" class="floor-time">{{ fl.time }}</span>
                 <button
-                  type="button"
-                  class="floor-collapse-btn"
-                  :title="collapsedFloors[fl.id] ? '展开该楼层' : '折叠该楼层'"
-                  @click="toggleFloorCollapse(fl.id)"
-                >
-                  <ChevronRight v-if="collapsedFloors[fl.id]" :size="13" />
-                  <ChevronDown v-else :size="13" />
-                </button>
-                <button
                   v-if="replyForm.canReply || store.isDevMock"
                   type="button"
                   class="floor-reply-btn"
@@ -488,16 +527,6 @@ async function handleSubSubmit() {
               </div>
             </div>
 
-            <button
-              v-if="collapsedFloors[fl.id]"
-              type="button"
-              class="floor-collapsed-bar"
-              @click="toggleFloorCollapse(fl.id)"
-            >
-              <span>已折叠{{ fl.subReplies.length > 0 ? `（${fl.subReplies.length} 条回复）` : '' }}</span>
-            </button>
-
-            <template v-else>
               <!-- 楼层富文本正文 -->
               <div
                 class="rich-body"
@@ -603,7 +632,6 @@ async function handleSubSubmit() {
                 </div>
               </div>
             </div>
-            </template>
 
             <!-- 内联楼中楼回复框 -->
             <div v-if="activeSubTarget?.floorId === fl.id" class="inline-sub-composer">
@@ -612,22 +640,6 @@ async function handleSubSubmit() {
                 <button type="button" @click="activeSubTarget = null">
                   <X :size="13" />
                 </button>
-              </div>
-              <div class="bbcode-bar">
-                <template v-for="(grp, gIdx) in BBCODE_GROUPS" :key="gIdx">
-                  <span v-if="gIdx > 0" class="bb-sep" />
-                  <button
-                    v-for="tool in grp"
-                    :key="tool.id"
-                    type="button"
-                    class="bb-btn"
-                    :title="tool.title"
-                    :aria-label="tool.title"
-                    @click="insertBbcode(tool.open, tool.close, true)"
-                  >
-                    <component :is="tool.icon" :size="14" :stroke-width="2.1" />
-                  </button>
-                </template>
               </div>
               <textarea
                 ref="subTextareaRef"
@@ -639,39 +651,58 @@ async function handleSubSubmit() {
                 @keydown.ctrl.enter.prevent="handleSubSubmit"
               />
               <div class="composer-foot">
-                <div class="sticker-wrap">
-                  <button
-                    type="button"
-                    class="sticker-toggle is-icon"
-                    title="表情"
-                    @click="showSubStickers = !showSubStickers"
-                  >
-                    <Smile :size="15" />
-                  </button>
-                  <div v-if="showSubStickers" class="sticker-tray is-multi">
-                    <div class="sticker-tabs">
-                      <button
-                        v-for="g in STICKER_GROUPS"
-                        :key="g.id"
-                        type="button"
-                        class="st-tab"
-                        :class="{ 'is-active': stickerTab === g.id }"
-                        @click="stickerTab = g.id"
-                      >
-                        {{ g.label }}
-                      </button>
-                    </div>
-                    <div class="sticker-grid">
-                      <button
-                        v-for="st in activeStickerItems"
-                        :key="st.code"
-                        type="button"
-                        class="sticker-cell"
-                        :title="st.code"
-                        @click="appendSticker(st.code, true)"
-                      >
-                        <img :src="smileAssetUrl(st.path)" :alt="st.code" loading="lazy">
-                      </button>
+                <div class="composer-tools">
+                  <template v-for="(grp, gIdx) in BBCODE_GROUPS" :key="gIdx">
+                    <span v-if="gIdx > 0" class="bb-sep" />
+                    <button
+                      v-for="tool in grp"
+                      :key="tool.id"
+                      type="button"
+                      class="bb-btn"
+                      :title="tool.title"
+                      :aria-label="tool.title"
+                      @click="insertBbcode(tool.open, tool.close, true)"
+                    >
+                      <component :is="tool.icon" :size="14" :stroke-width="2" />
+                    </button>
+                  </template>
+                  <span class="bb-sep" />
+                  <div class="sticker-wrap">
+                    <button
+                      type="button"
+                      class="bb-btn"
+                      :class="{ 'is-active': showSubStickers }"
+                      title="表情"
+                      aria-label="表情"
+                      @click="showSubStickers = !showSubStickers"
+                    >
+                      <Smile :size="15" :stroke-width="2" />
+                    </button>
+                    <div v-if="showSubStickers" class="sticker-tray is-multi">
+                      <div class="sticker-tabs">
+                        <button
+                          v-for="g in STICKER_GROUPS"
+                          :key="g.id"
+                          type="button"
+                          class="st-tab"
+                          :class="{ 'is-active': stickerTab === g.id }"
+                          @click="stickerTab = g.id"
+                        >
+                          {{ g.label }}
+                        </button>
+                      </div>
+                      <div class="sticker-grid">
+                        <button
+                          v-for="st in activeStickerItems"
+                          :key="st.code"
+                          type="button"
+                          class="sticker-cell"
+                          :title="st.code"
+                          @click="appendSticker(st.code, true)"
+                        >
+                          <img :src="smileAssetUrl(st.path)" :alt="st.code" loading="lazy">
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -693,92 +724,115 @@ async function handleSubSubmit() {
       </article>
     </div>
 
-    <!-- 4. 底部主回帖工作台 -->
+    <!-- 4. 底部主回帖工作台（Discourse 双栏：左输入 + 右实时预览 + 底部一体化无背景控件栏） -->
     <div
       v-if="replyForm.canReply || store.isDevMock"
       id="tsu-main-reply-box"
       class="main-composer-card"
     >
-      <div class="mc-head">
-        <strong>回复</strong>
-      </div>
+      <div class="composer-split" :class="{ 'has-preview': showMainPreview }">
+        <textarea
+          ref="mainTextareaRef"
+          v-model="mainDraft"
+          name="tsugumi-main-reply"
+          rows="4"
+          placeholder="写点什么..."
+          @keydown.meta.enter.prevent="handleMainSubmit"
+          @keydown.ctrl.enter.prevent="handleMainSubmit"
+        />
 
-      <div class="bbcode-bar">
-        <template v-for="(grp, gIdx) in BBCODE_GROUPS" :key="gIdx">
-          <span v-if="gIdx > 0" class="bb-sep" />
-          <button
-            v-for="tool in grp"
-            :key="tool.id"
-            type="button"
-            class="bb-btn"
-            :title="tool.title"
-            :aria-label="tool.title"
-            @click="insertBbcode(tool.open, tool.close, false)"
-          >
-            <component :is="tool.icon" :size="14" :stroke-width="2.1" />
-          </button>
-        </template>
+        <div v-if="showMainPreview" class="composer-preview">
+          <div
+            v-if="mainPreviewHtml"
+            class="rich-body preview-body"
+            @click="(e) => onRichBodyClick(e, '__preview__')"
+            v-html="mainPreviewHtml"
+          />
+          <span v-else class="preview-placeholder">预览</span>
+        </div>
       </div>
-
-      <textarea
-        ref="mainTextareaRef"
-        v-model="mainDraft"
-        name="tsugumi-main-reply"
-        rows="4"
-        placeholder="写点什么..."
-        @keydown.meta.enter.prevent="handleMainSubmit"
-        @keydown.ctrl.enter.prevent="handleMainSubmit"
-      />
 
       <div class="composer-foot">
-        <div class="sticker-wrap">
-          <button
-            type="button"
-            class="sticker-toggle is-icon"
-            title="表情"
-            @click="showMainStickers = !showMainStickers"
-          >
-            <Smile :size="15" />
-          </button>
+        <div class="composer-tools">
+          <template v-for="(grp, gIdx) in BBCODE_GROUPS" :key="gIdx">
+            <span v-if="gIdx > 0" class="bb-sep" />
+            <button
+              v-for="tool in grp"
+              :key="tool.id"
+              type="button"
+              class="bb-btn"
+              :title="tool.title"
+              :aria-label="tool.title"
+              @click="insertBbcode(tool.open, tool.close, false)"
+            >
+              <component :is="tool.icon" :size="14" :stroke-width="2" />
+            </button>
+          </template>
+          <span class="bb-sep" />
+          <div class="sticker-wrap">
+            <button
+              type="button"
+              class="bb-btn"
+              :class="{ 'is-active': showMainStickers }"
+              title="表情"
+              aria-label="表情"
+              @click="showMainStickers = !showMainStickers"
+            >
+              <Smile :size="15" :stroke-width="2" />
+            </button>
 
-          <div v-if="showMainStickers" class="sticker-tray is-multi">
-            <div class="sticker-tabs">
-              <button
-                v-for="g in STICKER_GROUPS"
-                :key="g.id"
-                type="button"
-                class="st-tab"
-                :class="{ 'is-active': stickerTab === g.id }"
-                @click="stickerTab = g.id"
-              >
-                {{ g.label }}
-              </button>
-            </div>
-            <div class="sticker-grid">
-              <button
-                v-for="st in activeStickerItems"
-                :key="st.code"
-                type="button"
-                class="sticker-cell"
-                :title="st.code"
-                @click="appendSticker(st.code, false)"
-              >
-                <img :src="smileAssetUrl(st.path)" :alt="st.code" loading="lazy">
-              </button>
+            <div v-if="showMainStickers" class="sticker-tray is-multi">
+              <div class="sticker-tabs">
+                <button
+                  v-for="g in STICKER_GROUPS"
+                  :key="g.id"
+                  type="button"
+                  class="st-tab"
+                  :class="{ 'is-active': stickerTab === g.id }"
+                  @click="stickerTab = g.id"
+                >
+                  {{ g.label }}
+                </button>
+              </div>
+              <div class="sticker-grid">
+                <button
+                  v-for="st in activeStickerItems"
+                  :key="st.code"
+                  type="button"
+                  class="sticker-cell"
+                  :title="st.code"
+                  @click="appendSticker(st.code, false)"
+                >
+                  <img :src="smileAssetUrl(st.path)" :alt="st.code" loading="lazy">
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
-        <button
-          type="button"
-          class="send-btn primary tsu-pressable"
-          :disabled="!mainDraft.trim() || mainSubmitting"
-          @click="handleMainSubmit"
-        >
-          <Loader2 v-if="mainSubmitting" :size="14" class="spin" />
-          <Send v-else :size="14" />
-          <span>加上去</span>
-        </button>
+        <div class="composer-foot-right">
+          <button
+            type="button"
+            class="bb-btn"
+            :class="{ 'is-active': showMainPreview }"
+            :title="showMainPreview ? '隐藏预览' : '显示预览'"
+            aria-label="切换预览"
+            @click="showMainPreview = !showMainPreview"
+          >
+            <Columns2 :size="14" :stroke-width="2" />
+          </button>
+
+          <button
+            type="button"
+            class="send-btn primary tsu-pressable"
+            :disabled="!mainDraft.trim() || mainSubmitting"
+            @click="handleMainSubmit"
+          >
+            <Loader2 v-if="mainSubmitting" :size="14" class="spin" />
+            <Send v-else :size="14" />
+            <span>加上去</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -1303,69 +1357,90 @@ async function handleSubSubmit() {
   }
 }
 
-.floor-collapse-btn {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  display: inline-grid;
-  place-items: center;
-  color: var(--tsu-text-3);
-  background: transparent;
+.composer-split {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
 }
 
-.floor-collapse-btn:hover {
-  color: var(--tsu-text-1);
-  background: var(--tsu-surface-subtle);
+.composer-split.has-preview {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
-.floor-collapsed-bar {
-  padding: 6px 10px;
+@media (max-width: 720px) {
+  .composer-split.has-preview {
+    grid-template-columns: 1fr;
+  }
+}
+
+.composer-preview {
+  min-height: 102px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 9px 11px;
   border-radius: var(--radius-md);
-  background: var(--tsu-surface-subtle);
+  background: color-mix(in srgb, var(--tsu-surface-subtle) 55%, transparent);
   border: 1px dashed var(--tsu-border);
+}
+
+.preview-placeholder {
   font-size: 12px;
   color: var(--tsu-text-3);
-  text-align: left;
-  width: fit-content;
+  opacity: 0.65;
+  user-select: none;
 }
 
-.floor-collapsed-bar:hover {
-  color: var(--tsu-primary-ink);
-  border-color: var(--tsu-primary);
+.preview-body :deep(.pv-code) {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--tsu-surface-subtle);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  overflow-x: auto;
 }
 
-.bbcode-bar {
-  display: inline-flex;
+.preview-body :deep(.pv-img) {
+  max-width: 100%;
+  max-height: 160px;
+  border-radius: var(--radius-sm);
+}
+
+.composer-tools {
+  display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 2px;
-  padding: 3px 4px;
-  width: fit-content;
-  border-radius: var(--radius-md);
-  background: var(--tsu-surface-subtle);
-  border: 1px solid var(--tsu-border);
+}
+
+.composer-foot-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .bb-sep {
   width: 1px;
   height: 14px;
-  margin: 0 4px;
+  margin: 0 5px;
   background: var(--tsu-border);
 }
 
 .bb-btn {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--tsu-text-2);
+  color: var(--tsu-text-3);
   display: inline-grid;
   place-items: center;
   transition: background-color 0.14s ease, color 0.14s ease;
 }
 
-.bb-btn:hover {
-  background: var(--tsu-primary-soft);
+.bb-btn:hover,
+.bb-btn.is-active {
+  background: var(--tsu-surface-subtle);
   color: var(--tsu-primary-ink);
 }
 

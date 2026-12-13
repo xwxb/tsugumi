@@ -559,30 +559,30 @@ onUnmounted(() => {
 }
 
 .like-add-btn {
+  width: 26px;
   height: 24px;
-  padding: 0 7px;
+  padding: 0;
   border-radius: var(--radius-pill);
-  border: 1px dashed var(--tsu-border);
-  background: transparent;
-  color: var(--tsu-text-3);
-  font-size: 11px;
-  font-weight: 620;
+  border: 1px solid var(--tsu-border);
+  background: var(--tsu-surface-subtle);
+  color: var(--tsu-text-2);
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  opacity: 0.72;
+  justify-content: center;
+  opacity: 0.88;
   transition: opacity 0.16s ease, background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
 
 .tsu-likes-bar.is-sm .like-add-btn {
+  width: 22px;
   height: 20px;
-  padding: 0 6px;
 }
 
 .like-add-btn.is-ghost {
-  opacity: 0.55;
-  border-style: solid;
-  border-color: transparent;
+  opacity: 0.8;
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--tsu-border);
 }
 
 .like-add-btn:hover,

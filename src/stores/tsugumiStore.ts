@@ -1269,7 +1269,12 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
         }
         else {
           const { doc, rawHtml } = await fetchSameOriginHtmlAndDocument(targetUrl)
-          monoCache.value[targetUrl] = enrichMonoWithWatching(parseMonoPage(doc, targetUrl, rawHtml))
+          const parsedMono = enrichMonoWithWatching(parseMonoPage(doc, targetUrl, rawHtml))
+          rememberSessionUser(parsedMono.user)
+          if (activeRakuenPage.value && !activeRakuenPage.value.user.isLoggedIn && sessionUser.value?.isLoggedIn) {
+            activeRakuenPage.value.user = { ...sessionUser.value }
+          }
+          monoCache.value[targetUrl] = parsedMono
         }
       }
       return { kind: 'mono', pageUrl: targetUrl, data: monoCache.value[targetUrl] }
@@ -1281,7 +1286,12 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
       }
       else {
         const { doc, rawHtml } = await fetchSameOriginHtmlAndDocument(targetUrl)
-        topicCache.value[targetUrl] = parseTopicPage(doc, targetUrl, rawHtml)
+        const parsedTopic = parseTopicPage(doc, targetUrl, rawHtml)
+        rememberSessionUser(parsedTopic.user)
+        if (activeRakuenPage.value && !activeRakuenPage.value.user.isLoggedIn && sessionUser.value?.isLoggedIn) {
+          activeRakuenPage.value.user = { ...sessionUser.value }
+        }
+        topicCache.value[targetUrl] = parsedTopic
       }
     }
     return { kind: 'topic', pageUrl: targetUrl, data: topicCache.value[targetUrl] }
