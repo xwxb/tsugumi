@@ -848,7 +848,7 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     if (!isWidgetInstalled('featured'))
       return
     try {
-      const guestDoc = await fetchGuestDocument('/')
+      const guestDoc = await fetchGuestDocument('/?tsugumi_featured=1')
       const items = parseFeatured(guestDoc)
       if (items.length > 0 && homeData.value) {
         homeData.value.featured = items
@@ -1599,9 +1599,15 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     isNavigating.value = true
     try {
       if (matched.view === 'home') {
+        const knownLoggedIn = Boolean(sessionUser.value?.isLoggedIn || homeData.value?.user.isLoggedIn)
         if (!homeData.value) {
           const doc = await fetchSameOriginDocument('/')
-          homeData.value = parseHomePage(doc)
+          const parsedHome = parseHomePage(doc)
+          if (knownLoggedIn && !parsedHome.user.isLoggedIn && parsedHome.watching.length === 0) {
+            window.location.assign('/')
+            return
+          }
+          homeData.value = parsedHome
           rememberSessionUser(homeData.value.user)
           enrichHomeCalendarIfNeeded()
           enrichHomeFeaturedIfNeeded()
@@ -1610,6 +1616,9 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
           const prevFeatured = homeData.value.featured
           fetchSameOriginDocument('/').then((doc) => {
             const nextHome = parseHomePage(doc)
+            if (knownLoggedIn && !nextHome.user.isLoggedIn && nextHome.watching.length === 0) {
+              return
+            }
             rememberSessionUser(nextHome.user)
             if (nextHome.featured.length === 0 && prevFeatured.length > 0) {
               nextHome.featured = prevFeatured
@@ -1941,7 +1950,10 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
       await updateEpisodeStatus(targetEpId, 'watched', activeUser.value.gh)
       pushToast(`EP.${targetCode} 看过`, 'success')
       fetchSameOriginDocument('/').then((doc) => {
-        homeData.value = parseHomePage(doc)
+        const nextHome = parseHomePage(doc)
+        if (!nextHome.user.isLoggedIn && nextHome.watching.length === 0 && homeData.value?.user.isLoggedIn)
+          return
+        homeData.value = nextHome
       }).catch(() => {})
     }
     catch (err: any) {

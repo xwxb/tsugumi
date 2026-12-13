@@ -28,7 +28,7 @@ async function fetchWithTimeout(input: string, init: RequestInit = {}): Promise<
   const timer = setTimeout(() => ctrl.abort(), REQ_TIMEOUT)
   try {
     const res = await fetch(input, {
-      credentials: 'same-origin',
+      credentials: 'include',
       ...init,
       signal: ctrl.signal,
     })
