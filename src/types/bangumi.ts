@@ -424,6 +424,7 @@ export interface UserProfileBanner {
   avatar: string
   joinDate: string
   bio: string
+  bioHtml: string
   networkServices: UserNetworkBadge[]
   isSelf: boolean
   isFriend: boolean

@@ -1312,6 +1312,9 @@ export function createDevMockUser(fullUrl: string): UserPageData {
       bio: isSelf
         ? '偏爱公路片、日常演出与长线群像考据。\n慢慢点格子，记录每一部打动过自己的作品。'
         : '黄色い百合よなぜ別れ際に咲っている\n万代不易を欲するのは無為と云うの?',
+      bioHtml: isSelf
+        ? '偏爱公路片、日常演出与长线群像考据。<br>慢慢点格子，记录每一部打动过自己的作品。'
+        : '黄色い百合よなぜ別れ際に咲っている<br>万代不易を欲するのは無為と云うの?',
       networkServices: [
         { service: 'Steam', color: '#171A21', value: isSelf ? 'tsugumi_wk' : 'Saic', href: 'https://steamcommunity.com' },
         { service: 'PSN', color: '#004AB0', value: isSelf ? 'Tsugumi_JP' : 'Saiccc', href: '' },

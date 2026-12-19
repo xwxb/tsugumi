@@ -288,6 +288,14 @@ function renderBbcodePreview(raw: string): string {
   html = html.replace(/\[u\]([\s\S]*?)\[\/u\]/gi, '<span style="text-decoration:underline">$1</span>')
   html = html.replace(/\[s\]([\s\S]*?)\[\/s\]/gi, '<del>$1</del>')
   html = html.replace(/\[mask\]([\s\S]*?)\[\/mask\]/gi, '<span class="tsu-text-mask">$1</span>')
+  html = html.replace(/\[color=([#a-z0-9(),.%\s-]+)\]([\s\S]*?)\[\/color\]/gi, '<span style="color:$1">$2</span>')
+  html = html.replace(/\[size=(\d{1,2})\]([\s\S]*?)\[\/size\]/gi, (_, sz, body) => {
+    const px = Math.min(42, Math.max(11, Number.parseInt(sz, 10)))
+    return `<span style="font-size:${px}px">${body}</span>`
+  })
+  html = html.replace(/\[align=(left|center|right)\]([\s\S]*?)\[\/align\]/gi, '<div style="text-align:$1">$2</div>')
+  html = html.replace(/\[(left|center|right)\]([\s\S]*?)\[\/\1\]/gi, '<div style="text-align:$1">$2</div>')
+  html = html.replace(/\[hr\]/gi, '<hr>')
   html = html.replace(/\[url=([^\]]+)\]([\s\S]*?)\[\/url\]/gi, (_, href, label) => {
     const safeHref = /^https?:\/\//i.test(href) ? href : '#'
     return `<a href="${safeHref}" target="_blank" rel="noopener noreferrer">${label}</a>`
@@ -334,8 +342,9 @@ function insertBbcode(openTag: string, closeTag: string, isSub: boolean) {
 
 function onRichBodyClick(e: MouseEvent, key: string) {
   const target = e.target as HTMLElement | null
-  if (target?.classList.contains('tsu-text-mask')) {
-    target.classList.toggle('is-revealed')
+  const mask = target?.closest('.tsu-text-mask') as HTMLElement | null
+  if (mask) {
+    mask.classList.toggle('is-revealed')
     revealedMaskSet[key] = !revealedMaskSet[key]
   }
 }

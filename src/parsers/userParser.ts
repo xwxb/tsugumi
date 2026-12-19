@@ -49,6 +49,7 @@ import {
 } from '~/utils/url'
 import { parseUserProfile } from './common'
 import { parseUserTimelinePage } from './timelineParser'
+import { sanitizeRichHtml } from './topicParser'
 
 const CHANNEL_LABELS: Record<Exclude<SubjectCategory, 'all'>, string> = {
   anime: '动画',
@@ -302,7 +303,9 @@ function parseProfileBanner(
   }
 
   // 个人签名与外站服务铭牌（仅在时光机概览 `/user/:uid` 存在）
-  const bio = parseBioText(doc.querySelector('#user_home .bio, .user_box .bio'))
+  const bioEl = doc.querySelector('#user_home .bio, .user_box .bio')
+  const bio = parseBioText(bioEl)
+  const bioHtml = sanitizeRichHtml(bioEl)
   let joinDate = ''
   const networkServices: UserNetworkBadge[] = []
 
@@ -339,6 +342,7 @@ function parseProfileBanner(
     avatar,
     joinDate,
     bio,
+    bioHtml,
     networkServices,
     isSelf,
     isFriend,

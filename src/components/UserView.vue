@@ -212,6 +212,24 @@ async function handleRemoveItem(item: UserCollectionItem) {
   await store.removeUserListCollection(item)
 }
 
+function onBioClick(e: MouseEvent) {
+  const target = e.target as HTMLElement | null
+  if (!target)
+    return
+  const mask = target.closest('.tsu-text-mask') as HTMLElement | null
+  if (mask) {
+    mask.classList.toggle('is-revealed')
+    return
+  }
+  const anchor = target.closest('a[href]') as HTMLAnchorElement | null
+  if (anchor) {
+    const href = anchor.getAttribute('href') || ''
+    if (href.startsWith('/') && !href.startsWith('//')) {
+      openNavHref(href, e)
+    }
+  }
+}
+
 function openNavHref(href: string, e?: MouseEvent) {
   if (!href)
     return
@@ -390,10 +408,16 @@ async function handlePostSay() {
     <div v-if="data.tab === 'overview'" class="overview-stage">
       <!-- 签名档与外站身份铭牌 -->
       <section
-        v-if="store.settings.userOverviewSections.bio && (data.owner.bio || data.owner.networkServices.length > 0)"
+        v-if="store.settings.userOverviewSections.bio && (data.owner.bioHtml || data.owner.bio || data.owner.networkServices.length > 0)"
         class="user-card bio-card"
       >
-        <p v-if="data.owner.bio" class="bio-quote">
+        <div
+          v-if="data.owner.bioHtml"
+          class="bio-rich-body"
+          @click="onBioClick"
+          v-html="data.owner.bioHtml"
+        />
+        <p v-else-if="data.owner.bio" class="bio-quote">
           {{ data.owner.bio }}
         </p>
         <div v-if="data.owner.networkServices.length > 0" class="net-badges">
@@ -1908,6 +1932,121 @@ async function handlePostSay() {
   white-space: pre-line;
   padding-left: 12px;
   border-left: 3px solid color-mix(in srgb, var(--tsu-primary) 55%, transparent);
+}
+
+.bio-rich-body {
+  font-size: 14px;
+  line-height: 1.72;
+  color: var(--tsu-text-1);
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.bio-rich-body :deep(p) {
+  margin: 0 0 6px;
+}
+
+.bio-rich-body :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+.bio-rich-body :deep(a) {
+  color: var(--tsu-primary-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.bio-rich-body :deep(a:hover) {
+  opacity: 0.85;
+}
+
+.bio-rich-body :deep(.quote),
+.bio-rich-body :deep(blockquote) {
+  margin: 10px 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--tsu-primary);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--tsu-surface-subtle);
+  font-size: 13.5px;
+  color: var(--tsu-text-2);
+}
+
+.bio-rich-body :deep(q::before),
+.bio-rich-body :deep(q::after) {
+  content: none;
+}
+
+.bio-rich-body :deep(.tsu-text-mask) {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--tsu-text-1);
+  color: transparent;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.bio-rich-body :deep(.tsu-text-mask *) {
+  color: inherit !important;
+}
+
+.bio-rich-body :deep(.tsu-text-mask:hover),
+.bio-rich-body :deep(.tsu-text-mask.is-revealed) {
+  background: var(--tsu-surface-subtle);
+  color: var(--tsu-text-1);
+}
+
+.bio-rich-body :deep(.codeHighlight),
+.bio-rich-body :deep(pre) {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--tsu-surface-subtle);
+  border: 1px solid var(--tsu-border);
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.bio-rich-body :deep(.codeHighlight pre) {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.bio-rich-body :deep(.tsu-bgm-smile) {
+  display: inline-block;
+  vertical-align: text-bottom;
+  max-height: 28px;
+  margin: 0 2px;
+}
+
+.bio-rich-body :deep(.tsu-rich-img) {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 100%;
+  height: auto;
+  margin: 4px 2px;
+  border-radius: var(--radius-md);
+}
+
+.bio-rich-body :deep(hr) {
+  border: none;
+  border-top: 1px solid var(--tsu-border);
+  margin: 12px 0;
+}
+
+.bio-rich-body :deep(ul) {
+  list-style: disc;
+  padding-left: 20px;
+  margin: 6px 0;
+}
+
+.bio-rich-body :deep(ol) {
+  list-style: decimal;
+  padding-left: 20px;
+  margin: 6px 0;
 }
 
 .net-badges {

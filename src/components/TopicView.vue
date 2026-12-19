@@ -89,8 +89,9 @@ const threadStats = computed(() => {
 
 function onBodyClick(e: MouseEvent) {
   const target = e.target as HTMLElement | null
-  if (target?.classList.contains('tsu-text-mask')) {
-    target.classList.toggle('is-revealed')
+  const mask = target?.closest('.tsu-text-mask') as HTMLElement | null
+  if (mask) {
+    mask.classList.toggle('is-revealed')
   }
 }
 
@@ -607,6 +608,15 @@ function scrollToComposer() {
   color: transparent;
   cursor: pointer;
   transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.lead-rich-body :deep(q::before),
+.lead-rich-body :deep(q::after) {
+  content: none;
+}
+
+.lead-rich-body :deep(.tsu-text-mask *) {
+  color: inherit !important;
 }
 
 .lead-rich-body :deep(.tsu-text-mask:hover),

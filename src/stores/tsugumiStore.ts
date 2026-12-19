@@ -1159,6 +1159,7 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
       userBannerMetaCache.value[uid] = {
         joinDate: data.owner.joinDate,
         bio: data.owner.bio,
+        bioHtml: data.owner.bioHtml,
         networkServices: data.owner.networkServices,
         syncPercent: data.owner.syncPercent,
         syncCommonCount: data.owner.syncCommonCount,
@@ -1171,6 +1172,8 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
         data.owner.joinDate = cached.joinDate
       if (!data.owner.bio && cached.bio)
         data.owner.bio = cached.bio
+      if (!data.owner.bioHtml && cached.bioHtml)
+        data.owner.bioHtml = cached.bioHtml
       if (data.owner.networkServices.length === 0 && cached.networkServices?.length)
         data.owner.networkServices = cached.networkServices
       if (data.owner.syncPercent == null && cached.syncPercent != null)

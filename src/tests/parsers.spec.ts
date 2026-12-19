@@ -660,6 +660,33 @@ describe('Tsugumi Personal Space & First-Level Subpages Parser (userParser)', ()
     expect(page.overview.capsule[0].targetText).toBe('小羊肖恩3')
   })
 
+  it('preserves BBCode-compiled rich HTML in user bio while sanitizing unsafe styles/scripts', () => {
+    const html = `
+      <div id="headerProfile">
+        <div class="name"><a href="/user/massacre_martyr">Tester</a> <small class="grey">@massacre_martyr</small></div>
+      </div>
+      <div id="user_home">
+        <div class="bio">
+          <p style="text-align: center; position: fixed;"><span style="font-size:26px; line-height:26px;"><span style="font-weight:bold;"><span style="color: #F56A18;">欢迎来到我的个人介绍页面！</span></span></span></p>
+          <span style="text-decoration: line-through;">删除线</span>
+          <a href="https://netaba.re/user/massacre_martyr" class="l">评分分布</a>
+          <div class="quote"><q>补充：<span class="text_mask" style="background-color:#555;color:#555;"><span class="inner">黑幕内容</span></span></q></div>
+          <script>alert(1)</script>
+        </div>
+      </div>
+    `
+    const page = parseUserPage(new DOMParser().parseFromString(html, 'text/html'), '/user/massacre_martyr')
+    expect(page.owner.bioHtml).toContain('text-align: center')
+    expect(page.owner.bioHtml).not.toContain('position: fixed')
+    expect(page.owner.bioHtml).toContain('font-size: 26px')
+    expect(page.owner.bioHtml).not.toContain('line-height')
+    expect(page.owner.bioHtml).toContain('color: #F56A18')
+    expect(page.owner.bioHtml).toContain('text-decoration: line-through')
+    expect(page.owner.bioHtml).toContain('href="https://netaba.re/user/massacre_martyr"')
+    expect(page.owner.bioHtml).toContain('class="tsu-text-mask"')
+    expect(page.owner.bioHtml).not.toContain('<script>')
+  })
+
   it('parses collection list items and separates <small> count from #userTagList tag names', () => {
     const html = `
       <div id="headerProfile">

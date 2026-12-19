@@ -48,6 +48,55 @@ function toRelativeIfBgm(href: string): string {
   return href.replace(/^https?:\/\/(?:bgm\.tv|bangumi\.tv|chii\.in)(?=\/)/i, '')
 }
 
+const SAFE_COLOR_RE = /^(?:#[0-9a-f]{3,8}|(?:rgb|rgba|hsl|hsla)\(\s*[\d.,%\s/+-]+\)|[a-z]{3,24})$/i
+const SAFE_FONT_WEIGHT_RE = /^(?:bold|bolder|normal|lighter|[1-9]00)$/i
+const SAFE_FONT_STYLE_RE = /^(?:italic|oblique|normal)$/i
+const SAFE_TEXT_ALIGN_RE = /^(?:left|center|right|justify)$/i
+const SAFE_TEXT_DECORATION_RE = /^(?:none|underline|line-through|overline)(?:\s+(?:underline|line-through|overline))*$/i
+
+function sanitizeInlineStyle(rawStyle: string | null | undefined): string {
+  if (!rawStyle)
+    return ''
+  const kept: string[] = []
+  for (const part of rawStyle.split(';')) {
+    const idx = part.indexOf(':')
+    if (idx <= 0)
+      continue
+    const prop = part.slice(0, idx).trim().toLowerCase()
+    const val = part.slice(idx + 1).trim()
+    if (!val || /url\s*\(|expression\s*\(|javascript:/i.test(val))
+      continue
+
+    if (prop === 'color' || prop === 'background-color') {
+      if (SAFE_COLOR_RE.test(val))
+        kept.push(`${prop}: ${val}`)
+    }
+    else if (prop === 'font-size') {
+      const pxMatch = val.match(/^(\d+(?:\.\d+)?)px$/i)
+      if (pxMatch) {
+        const clamped = Math.min(42, Math.max(11, Number.parseFloat(pxMatch[1])))
+        kept.push(`font-size: ${clamped}px`)
+      }
+      else if (/^(?:\d+(?:\.\d+)?(?:em|rem|%)|small|medium|large|x-large|xx-large)$/i.test(val)) {
+        kept.push(`font-size: ${val}`)
+      }
+    }
+    else if (prop === 'font-weight' && SAFE_FONT_WEIGHT_RE.test(val)) {
+      kept.push(`font-weight: ${val}`)
+    }
+    else if (prop === 'font-style' && SAFE_FONT_STYLE_RE.test(val)) {
+      kept.push(`font-style: ${val}`)
+    }
+    else if (prop === 'text-decoration' && SAFE_TEXT_DECORATION_RE.test(val)) {
+      kept.push(`text-decoration: ${val}`)
+    }
+    else if (prop === 'text-align' && SAFE_TEXT_ALIGN_RE.test(val)) {
+      kept.push(`text-align: ${val}`)
+    }
+  }
+  return kept.join('; ')
+}
+
 /**
  * 净化 Bangumi 帖子/日志/回复富文本 HTML：
  * - 剥离全部脚本、表单与内联事件处理器；
@@ -113,6 +162,13 @@ export function sanitizeRichHtml(root: Element | null | undefined): string {
     else if (tag === 'span' && el.classList.contains('text_mask')) {
       el.removeAttribute('style')
       el.className = 'tsu-text-mask'
+    }
+    else if (el.hasAttribute('style')) {
+      const cleanStyle = sanitizeInlineStyle(el.getAttribute('style'))
+      if (cleanStyle)
+        el.setAttribute('style', cleanStyle)
+      else
+        el.removeAttribute('style')
     }
   })
 
