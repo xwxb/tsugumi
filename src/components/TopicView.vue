@@ -19,6 +19,7 @@ import {
   Hash,
   Loader2,
   MessageSquarePlus,
+  Pencil,
   Users,
 } from 'lucide-vue-next'
 import { computed } from 'vue'
@@ -184,6 +185,16 @@ function scrollToComposer() {
                 </div>
                 <small v-if="data.author.sign" class="op-sign">{{ data.author.sign }}</small>
               </div>
+              <button
+                v-if="data.editUrl"
+                type="button"
+                class="op-edit-btn tsu-pressable"
+                :title="data.kind === 'blog' ? '编辑日志' : '编辑主贴'"
+                @click="store.openEditModal({ editUrl: data.editUrl, label: data.kind === 'blog' ? '编辑日志' : '编辑主题', scope: 'topic', pageUrl: data.url })"
+              >
+                <Pencil :size="13" />
+                <span>编辑</span>
+              </button>
             </div>
           </header>
 
@@ -544,6 +555,29 @@ function scrollToComposer() {
 .op-sign {
   font-size: 12px;
   color: var(--tsu-text-3);
+}
+
+.op-edit-btn {
+  margin-left: auto;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--tsu-border);
+  background: var(--tsu-surface);
+  color: var(--tsu-text-2);
+  font-size: 12px;
+  font-weight: 620;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.op-edit-btn:hover {
+  border-color: var(--tsu-primary);
+  color: var(--tsu-primary-ink);
+  background: var(--tsu-primary-soft);
 }
 
 /* 主贴与日志富文本排版 */

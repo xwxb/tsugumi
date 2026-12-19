@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Sparkles } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import BbcodeEditorModal from '~/components/BbcodeEditorModal.vue'
 import BrowserView from '~/components/BrowserView.vue'
 import ChannelView from '~/components/ChannelView.vue'
 import HomeView from '~/components/HomeView.vue'
@@ -61,6 +62,10 @@ function onGlobalKeyDown(e: KeyboardEvent) {
     store.historyOpen = false
   }
   else if (e.key === 'Escape') {
+    if (store.editModal.open) {
+      store.closeEditModal()
+      return
+    }
     if (store.historyOpen)
       store.historyOpen = false
     if (store.settingsOpen)
@@ -172,6 +177,7 @@ onUnmounted(() => {
 
     <SettingsDrawer />
     <SearchCommandModal />
+    <BbcodeEditorModal />
     <ToastHost />
   </div>
 </template>

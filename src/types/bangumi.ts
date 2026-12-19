@@ -688,6 +688,7 @@ export interface TopicSubReply {
   likes: TopicLikeReaction[]
   likeTarget?: TopicLikeTarget | null
   replyMeta: TopicReplyTargetMeta | null
+  editUrl?: string
 }
 
 export interface TopicCommentFloor {
@@ -710,6 +711,7 @@ export interface TopicCommentFloor {
   likeTarget?: TopicLikeTarget | null
   subReplies: TopicSubReply[]
   replyMeta: TopicReplyTargetMeta | null
+  editUrl?: string
 }
 
 export interface TopicReplyFormState {
@@ -770,6 +772,23 @@ export interface TopicPageData {
   floors: TopicCommentFloor[]
   replyForm: TopicReplyFormState
   user: UserProfile
+  editUrl?: string
+}
+
+export interface BangumiEditFormData {
+  editUrl: string
+  action: string
+  hasTitle: boolean
+  title: string
+  contentFieldName: string
+  content: string
+  hasTags: boolean
+  tags: string
+  hasPublic: boolean
+  publicValue: string
+  publicOptions: Array<{ value: string, label: string }>
+  submitField: { name: string, value: string }
+  extraFields: Array<[string, string]>
 }
 
 // ============================================================================

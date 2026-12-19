@@ -362,6 +362,19 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
   const topicLoading = ref(false)
   const searchOpen = ref(false)
   const settingsOpen = ref(false)
+  const editModal = ref<{
+    open: boolean
+    label: string
+    editUrl: string
+    scope: 'topic' | 'mono'
+    pageUrl: string
+  }>({
+    open: false,
+    label: '',
+    editUrl: '',
+    scope: 'topic',
+    pageUrl: '',
+  })
   const historyOpen = ref(false)
   const widgetEditMode = ref(false)
   const widgetCatalogOpen = ref(false)
@@ -2404,6 +2417,34 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     }
   }
 
+  function openEditModal(opts: { editUrl: string, label: string, scope: 'topic' | 'mono', pageUrl: string }) {
+    if (!opts.editUrl)
+      return
+    editModal.value = {
+      open: true,
+      label: opts.label,
+      editUrl: opts.editUrl,
+      scope: opts.scope,
+      pageUrl: opts.pageUrl,
+    }
+  }
+
+  function closeEditModal() {
+    editModal.value.open = false
+  }
+
+  async function refreshAfterEdit(scope: 'topic' | 'mono', pageUrl: string) {
+    if (!pageUrl || isDevMock.value)
+      return
+    const { doc, rawHtml } = await fetchSameOriginHtmlAndDocument(pageUrl)
+    if (scope === 'topic') {
+      topicCache.value[pageUrl] = parseTopicPage(doc, pageUrl, rawHtml)
+    }
+    else {
+      monoCache.value[pageUrl] = enrichMonoWithWatching(parseMonoPage(doc, pageUrl, rawHtml))
+    }
+  }
+
   /**
    * 切换或新增楼层/主楼贴贴反应：
    * - 遵循 Bangumi 单楼层单人互斥规则：点新表情时自动撤销同楼层原先选中的旧表情（若旧表情归零则移除）；
@@ -2573,6 +2614,10 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     topicLoading,
     searchOpen,
     settingsOpen,
+    editModal,
+    openEditModal,
+    closeEditModal,
+    refreshAfterEdit,
     historyOpen,
     widgetEditMode,
     widgetCatalogOpen,

@@ -416,6 +416,21 @@ function parseActionFloorAndTime(row: Element): { floor: string, numericFloor: n
   }
 }
 
+function extractEditUrlFromContainer(container: ParentNode | null, excludeSubReplies = false): string {
+  if (!container)
+    return ''
+  const links = Array.from(container.querySelectorAll<HTMLAnchorElement>('a[href$="/edit"]'))
+  for (const a of links) {
+    if (excludeSubReplies && a.closest('.topic_sub_reply'))
+      continue
+    const href = toRelativeIfBgm((a.getAttribute('href') || '').trim())
+    if (href && /^\/(?:group|subject|ep|blog|character|person)\/(?:topic|reply)?\/?\d+\/edit$|^\/blog\/\d+\/edit$/i.test(href)) {
+      return href
+    }
+  }
+  return ''
+}
+
 function extractFloorAvatar(row: Element): string {
   const span = row.querySelector<HTMLElement>(':scope > a.avatar .avatarNeue, .avatar .avatarNeue')
   if (span) {
@@ -516,6 +531,7 @@ export function parseCommentFloors(
         likes: subLikes,
         likeTarget: extractLikeTargetFromRow(subEl, subId, subLikes, fallbackLikeContext),
         replyMeta: parseSubReplyOnclick(subReplyBtn?.getAttribute('onclick'), subName, extractPlainQuote(subMsgEl)),
+        editUrl: extractEditUrlFromContainer(subEl, false),
       })
     })
 
@@ -542,6 +558,7 @@ export function parseCommentFloors(
       likeTarget: extractLikeTargetFromRow(row, postId, floorLikes, fallbackLikeContext),
       subReplies,
       replyMeta,
+      editUrl: extractEditUrlFromContainer(row, true),
     })
   })
 
@@ -842,6 +859,8 @@ export function parseTopicPage(doc: Document, currentUrl: string, rawHtml = ''):
       floors,
       replyForm,
       user,
+      editUrl: extractEditUrlFromContainer(doc.querySelector('#viewEntry') || doc.body, true)
+        || (user.isLoggedIn && user.id && authorId && user.id === authorId && id ? `/blog/${id}/edit` : ''),
     }
   }
 
@@ -911,6 +930,8 @@ export function parseTopicPage(doc: Document, currentUrl: string, rawHtml = ''):
       floors,
       replyForm,
       user,
+      editUrl: extractEditUrlFromContainer(opEl, true)
+        || (user.isLoggedIn && user.id && op.author?.id === user.id && id ? `/subject/topic/${id}/edit` : ''),
     }
   }
 
@@ -962,5 +983,7 @@ export function parseTopicPage(doc: Document, currentUrl: string, rawHtml = ''):
     floors,
     replyForm,
     user,
+    editUrl: extractEditUrlFromContainer(opEl, true)
+      || (user.isLoggedIn && user.id && op.author?.id === user.id && id ? `/group/topic/${id}/edit` : ''),
   }
 }

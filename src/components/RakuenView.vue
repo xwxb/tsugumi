@@ -14,6 +14,7 @@ import {
   Flame,
   Loader2,
   MessageSquare,
+  Pencil,
   RefreshCw,
   Search,
   Sparkles,
@@ -422,6 +423,15 @@ function handleFeedScroll(e: Event) {
                     <span v-if="readerTopic.readingMeta">{{ readerTopic.readingMeta }}</span>
                   </div>
                 </div>
+                <button
+                  v-if="readerTopic.editUrl"
+                  type="button"
+                  class="ro-edit-btn tsu-pressable"
+                  :title="readerTopic.kind === 'blog' ? '编辑日志' : '编辑主贴'"
+                  @click="store.openEditModal({ editUrl: readerTopic.editUrl, label: readerTopic.kind === 'blog' ? '编辑日志' : '编辑主题', scope: 'topic', pageUrl: readerPageUrl })"
+                >
+                  <Pencil :size="13" />
+                </button>
               </div>
               <div v-else-if="readerTopic.readingMeta" class="ro-ep-desc">
                 {{ readerTopic.readingMeta }}
@@ -1128,6 +1138,27 @@ function handleFeedScroll(e: Event) {
 .ro-time {
   font-size: 11px;
   color: var(--tsu-text-3);
+}
+
+.ro-edit-btn {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--tsu-border);
+  background: var(--tsu-surface);
+  color: var(--tsu-text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.ro-edit-btn:hover {
+  border-color: var(--tsu-primary);
+  color: var(--tsu-primary-ink);
+  background: var(--tsu-primary-soft);
 }
 
 .ro-ep-desc {

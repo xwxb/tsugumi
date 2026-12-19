@@ -9,6 +9,7 @@
 
 import { buildSubjectFromPublicApi } from '~/parsers/subjectParser'
 import type {
+  BangumiEditFormData,
   CalendarSubject,
   CollectionState,
   EpStatus,
@@ -19,7 +20,7 @@ import type {
   UserProfile,
   WatchingSubject,
 } from '~/types/bangumi'
-import { extractBgImageUrl, parseSubjectIdFromHref, upgradeCoverUrl } from '~/utils/url'
+import { extractBgImageUrl, parseSubjectIdFromHref, toLocalBangumiPath, upgradeCoverUrl } from '~/utils/url'
 
 const REQ_TIMEOUT = 12000
 
@@ -591,5 +592,148 @@ export async function fetchNotifySummary(): Promise<NotifySummary> {
     ignoreAllUrl: typeof json?.notify_ignore_url === 'string' && json.notify_ignore_url
       ? json.notify_ignore_url
       : '/erase/notify/all',
+  }
+}
+
+/**
+ * 解析 Bangumi 原站编辑页 (`/group/topic/:id/edit`、`/subject/topic/:id/edit`、`/blog/:id/edit`、`/xxx/reply/:id/edit`) 表单
+ */
+export function parseEditFormDocument(doc: Document, editUrl: string): BangumiEditFormData {
+  const textarea = doc.querySelector<HTMLTextAreaElement>('form textarea[name="content"], form textarea[name="tpc_content"], form textarea')
+  const form = textarea?.closest('form')
+    || doc.querySelector<HTMLFormElement>('form[action*="/edit"], form[name="new_post"], form[name="new_comment"]')
+
+  if (!form || !textarea) {
+    const notice = (doc.querySelector('#colunmNotice .text, .message')?.textContent || '').replace(/\s+/g, ' ').trim()
+    throw new Error(notice || '无法加载编辑表单，可能没有编辑权限或登录已过期')
+  }
+
+  const rawAction = (form.getAttribute('action') || '').trim()
+  const action = rawAction ? toLocalBangumiPath(rawAction) : editUrl
+  const contentFieldName = textarea.getAttribute('name') || 'content'
+  const content = textarea.value || textarea.textContent || ''
+
+  const titleInput = form.querySelector<HTMLInputElement>('input[name="title"]')
+  const hasTitle = Boolean(titleInput)
+  const title = titleInput?.value || ''
+
+  const tagsInput = form.querySelector<HTMLInputElement>('input[name="tags"]')
+  const hasTags = Boolean(tagsInput)
+  const tags = tagsInput?.value || ''
+
+  const publicRadios = Array.from(form.querySelectorAll<HTMLInputElement>('input[name="public"][type="radio"]'))
+  const publicSelect = form.querySelector<HTMLSelectElement>('select[name="public"]')
+  let hasPublic = false
+  let publicValue = '1'
+  const publicOptions: Array<{ value: string, label: string }> = []
+
+  if (publicRadios.length > 0) {
+    hasPublic = true
+    for (const r of publicRadios) {
+      const val = r.value
+      const labelEl = r.id ? form.querySelector<HTMLLabelElement>(`label[for="${r.id}"]`) : null
+      const lbl = (labelEl?.textContent || r.nextSibling?.textContent || (val === '1' ? '公开' : '仅好友可见')).trim()
+      publicOptions.push({ value: val, label: lbl })
+      if (r.checked)
+        publicValue = val
+    }
+  }
+  else if (publicSelect) {
+    hasPublic = true
+    publicValue = publicSelect.value
+    for (const opt of Array.from(publicSelect.options)) {
+      publicOptions.push({ value: opt.value, label: (opt.textContent || opt.value).trim() })
+    }
+  }
+
+  const submitBtn = form.querySelector<HTMLInputElement | HTMLButtonElement>('input[type="submit"][name], button[type="submit"][name]')
+  const submitField = {
+    name: submitBtn?.getAttribute('name') || 'submit',
+    value: submitBtn?.getAttribute('value') || (submitBtn?.textContent || '').trim() || '修改',
+  }
+
+  const handledNames = new Set([contentFieldName, 'title', 'tags', 'public', submitField.name])
+  const extraFields: Array<[string, string]> = []
+
+  form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input[name], select[name], textarea[name]').forEach((el) => {
+    const name = el.getAttribute('name') || ''
+    if (!name || handledNames.has(name))
+      return
+    if (el instanceof HTMLInputElement) {
+      const t = (el.type || 'text').toLowerCase()
+      if (t === 'submit' || t === 'button' || t === 'reset' || t === 'file' || t === 'image')
+        return
+      if ((t === 'checkbox' || t === 'radio') && !el.checked)
+        return
+      extraFields.push([name, el.value])
+    }
+    else if (el instanceof HTMLSelectElement) {
+      if (el.multiple) {
+        Array.from(el.selectedOptions).forEach(o => extraFields.push([name, o.value]))
+      }
+      else {
+        extraFields.push([name, el.value])
+      }
+    }
+    else {
+      extraFields.push([name, el.value])
+    }
+  })
+
+  return {
+    editUrl,
+    action,
+    hasTitle,
+    title,
+    contentFieldName,
+    content,
+    hasTags,
+    tags,
+    hasPublic,
+    publicValue,
+    publicOptions,
+    submitField,
+    extraFields,
+  }
+}
+
+export async function fetchBangumiEditForm(editUrl: string): Promise<BangumiEditFormData> {
+  const doc = await fetchSameOriginDocument(editUrl)
+  return parseEditFormDocument(doc, editUrl)
+}
+
+export async function submitBangumiEditForm(
+  form: BangumiEditFormData,
+  updates: { title?: string, content: string, tags?: string, publicValue?: string },
+): Promise<void> {
+  const body = new URLSearchParams()
+  for (const [k, v] of form.extraFields) {
+    body.append(k, v)
+  }
+  if (form.hasTitle) {
+    body.set('title', (updates.title ?? form.title).trim())
+  }
+  body.set(form.contentFieldName, updates.content)
+  if (form.hasTags) {
+    body.set('tags', (updates.tags ?? form.tags).trim())
+  }
+  if (form.hasPublic) {
+    body.set('public', updates.publicValue ?? form.publicValue)
+  }
+  body.set(form.submitField.name, form.submitField.value)
+
+  const res = await fetchWithTimeout(form.action, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      'Accept': 'text/html,application/xhtml+xml,*/*',
+    },
+    body: body.toString(),
+  })
+  const html = await res.text()
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const notice = (doc.querySelector('#colunmNotice .text')?.textContent || '').replace(/\s+/g, ' ').trim()
+  if (notice && !/成功|完成|已修改|已保存|跳转/.test(notice)) {
+    throw new Error(notice)
   }
 }

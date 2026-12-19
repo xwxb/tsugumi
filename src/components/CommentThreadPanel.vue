@@ -19,6 +19,7 @@ import {
   Link2,
   Loader2,
   MessageSquare,
+  Pencil,
   Quote,
   Reply,
   Search,
@@ -525,6 +526,15 @@ async function handleSubSubmit() {
                 <span class="floor-num">{{ fl.floor }}</span>
                 <span v-if="fl.time" class="floor-time">{{ fl.time }}</span>
                 <button
+                  v-if="fl.editUrl"
+                  type="button"
+                  class="floor-reply-btn"
+                  title="编辑回复"
+                  @click="store.openEditModal({ editUrl: fl.editUrl, label: `编辑 ${fl.floor}`, scope, pageUrl })"
+                >
+                  <Pencil :size="12" />
+                </button>
+                <button
                   v-if="replyForm.canReply || store.isDevMock"
                   type="button"
                   class="floor-reply-btn"
@@ -563,14 +573,25 @@ async function handleSubSubmit() {
                       <a :href="sr.user.url" class="sub-author">{{ sr.user.name }}</a>
                       <span v-if="sr.isOp" class="op-badge mini">{{ opLabel }}</span>
                       <span class="sub-time tsu-tabular">{{ sr.floor }} · {{ sr.time }}</span>
-                      <button
-                        v-if="replyForm.canReply || store.isDevMock"
-                        type="button"
-                        class="sub-reply-trigger"
-                        @click="openSubReplyBox(fl, sr)"
-                      >
-                        回复
-                      </button>
+                      <div class="sub-head-actions">
+                        <button
+                          v-if="sr.editUrl"
+                          type="button"
+                          class="sub-edit-trigger"
+                          title="编辑回复"
+                          @click="store.openEditModal({ editUrl: sr.editUrl, label: `编辑 ${sr.floor}`, scope, pageUrl })"
+                        >
+                          <Pencil :size="11" />
+                        </button>
+                        <button
+                          v-if="replyForm.canReply || store.isDevMock"
+                          type="button"
+                          class="sub-reply-trigger"
+                          @click="openSubReplyBox(fl, sr)"
+                        >
+                          回复
+                        </button>
+                      </div>
                     </div>
                     <div
                       class="rich-body is-sub"
@@ -618,14 +639,25 @@ async function handleSubSubmit() {
                     <span class="sub-time tsu-tabular">
                       {{ getSubSlice(fl).tail!.floor }} · {{ getSubSlice(fl).tail!.time }}
                     </span>
-                    <button
-                      v-if="replyForm.canReply || store.isDevMock"
-                      type="button"
-                      class="sub-reply-trigger"
-                      @click="openSubReplyBox(fl, getSubSlice(fl).tail!)"
-                    >
-                      回复
-                    </button>
+                    <div class="sub-head-actions">
+                      <button
+                        v-if="getSubSlice(fl).tail!.editUrl"
+                        type="button"
+                        class="sub-edit-trigger"
+                        title="编辑回复"
+                        @click="store.openEditModal({ editUrl: getSubSlice(fl).tail!.editUrl!, label: `编辑 ${getSubSlice(fl).tail!.floor}`, scope, pageUrl })"
+                      >
+                        <Pencil :size="11" />
+                      </button>
+                      <button
+                        v-if="replyForm.canReply || store.isDevMock"
+                        type="button"
+                        class="sub-reply-trigger"
+                        @click="openSubReplyBox(fl, getSubSlice(fl).tail!)"
+                      >
+                        回复
+                      </button>
+                    </div>
                   </div>
                   <div
                     class="rich-body is-sub"
@@ -1203,12 +1235,22 @@ async function handleSubSubmit() {
   color: var(--tsu-text-3);
 }
 
-.sub-reply-trigger {
+.sub-head-actions {
   margin-left: auto;
-  font-size: 11px;
-  color: var(--tsu-text-3);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
+.sub-edit-trigger,
+.sub-reply-trigger {
+  font-size: 11px;
+  color: var(--tsu-text-3);
+  display: inline-flex;
+  align-items: center;
+}
+
+.sub-edit-trigger:hover,
 .sub-reply-trigger:hover {
   color: var(--tsu-primary-ink);
 }
