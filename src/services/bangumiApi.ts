@@ -19,7 +19,7 @@ import type {
   UserProfile,
   WatchingSubject,
 } from '~/types/bangumi'
-import { upgradeCoverUrl } from '~/utils/url'
+import { extractBgImageUrl, parseSubjectIdFromHref, upgradeCoverUrl } from '~/utils/url'
 
 const REQ_TIMEOUT = 12000
 
@@ -459,25 +459,100 @@ export async function searchBangumiSubjects(keyword: string, catType = ''): Prom
   }))
 }
 
-export async function fetchFullCalendar(watchingIds: Set<string>): Promise<Record<number, CalendarSubject[]>> {
-  const raw = await fetchPublicJson<Array<{ weekday?: { id?: number }, items?: any[] }>>('https://api.bgm.tv/calendar')
+const CALENDAR_WEEK_CLASSES: Record<string, number> = {
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+  Sun: 7,
+}
+
+export function parseCalendarPageDocument(
+  doc: Document,
+  watchingIds: Set<string>,
+): Record<number, CalendarSubject[]> {
   const map: Record<number, CalendarSubject[]> = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [] }
-  if (!Array.isArray(raw))
+  doc.querySelectorAll('dl.week, li.week').forEach((block) => {
+    let day = 0
+    for (const [cls, num] of Object.entries(CALENDAR_WEEK_CLASSES)) {
+      if (block.classList.contains(cls) || block.querySelector(`.${cls}`)) {
+        day = num
+        break
+      }
+    }
+    if (!day)
+      return
+
+    block.querySelectorAll('ul.coverList > li').forEach((li) => {
+      const link = li.querySelector<HTMLAnchorElement>('a[href^="/subject/"]')
+      const id = parseSubjectIdFromHref(link?.getAttribute('href'))
+      if (!id || map[day].some(item => item.id === id))
+        return
+
+      const cnTitle = (li.querySelector('.info p:first-child a, .nav')?.textContent || '').trim()
+      const jpTitle = (li.querySelector('.info small a, .info p:nth-child(2) a')?.textContent || '').trim()
+      const rawTitle = link?.getAttribute('title') || link?.getAttribute('data-original-title') || ''
+      const fallbackParts = rawTitle.split(/<br\s*\/?>/i).map(x => x.replace(/<[^>]+>/g, '').trim())
+
+      const bgCover = extractBgImageUrl((li as HTMLElement).getAttribute('style'))
+        || extractBgImageUrl(li.querySelector<HTMLElement>('[style*="background"]')?.getAttribute('style'))
+      const imgCover = li.querySelector<HTMLImageElement>('img')?.getAttribute('src') || ''
+
+      map[day].push({
+        id,
+        title: cnTitle || fallbackParts[1] || jpTitle || fallbackParts[0] || `#${id}`,
+        titleJp: jpTitle || fallbackParts[0] || '',
+        cover: upgradeCoverUrl(bgCover || imgCover),
+        following: watchingIds.has(id),
+        weekday: day,
+      })
+    })
+  })
+  return map
+}
+
+export async function fetchFullCalendar(watchingIds: Set<string>): Promise<Record<number, CalendarSubject[]>> {
+  const map: Record<number, CalendarSubject[]> = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [] }
+  try {
+    const raw = await fetchPublicJson<Array<{ weekday?: { id?: number }, items?: any[] }>>('https://api.bgm.tv/calendar')
+    if (Array.isArray(raw)) {
+      for (const dayBlock of raw) {
+        const day = Number(dayBlock?.weekday?.id) || 0
+        if (day < 1 || day > 7 || !Array.isArray(dayBlock.items))
+          continue
+        map[day] = dayBlock.items.map(it => ({
+          id: String(it.id),
+          title: it.name_cn || it.name || `#${it.id}`,
+          titleJp: it.name || '',
+          cover: upgradeCoverUrl(it.images?.common || it.images?.large || ''),
+          score: typeof it.rating?.score === 'number' ? it.rating.score : undefined,
+          following: watchingIds.has(String(it.id)),
+          weekday: day,
+        }))
+      }
+    }
+  }
+  catch {
+    // 公开 API 不可达时降级到同源 /calendar 页面解析
+  }
+
+  const populatedDays = Object.values(map).filter(arr => arr.length > 0).length
+  if (populatedDays >= 7)
     return map
 
-  for (const dayBlock of raw) {
-    const day = Number(dayBlock?.weekday?.id) || 0
-    if (day < 1 || day > 7 || !Array.isArray(dayBlock.items))
-      continue
-    map[day] = dayBlock.items.map(it => ({
-      id: String(it.id),
-      title: it.name_cn || it.name || `#${it.id}`,
-      titleJp: it.name || '',
-      cover: upgradeCoverUrl(it.images?.common || it.images?.large || ''),
-      score: typeof it.rating?.score === 'number' ? it.rating.score : undefined,
-      following: watchingIds.has(String(it.id)),
-      weekday: day,
-    }))
+  try {
+    const calDoc = await fetchSameOriginDocument('/calendar')
+    const htmlMap = parseCalendarPageDocument(calDoc, watchingIds)
+    for (let d = 1; d <= 7; d++) {
+      if (map[d].length === 0 && htmlMap[d].length > 0) {
+        map[d] = htmlMap[d]
+      }
+    }
+  }
+  catch {
+    // keep whatever we already got
   }
   return map
 }

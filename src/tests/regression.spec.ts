@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { normalizeLikeReactionsForPost } from '~/parsers'
-import { fetchGuestDocument } from '~/services/bangumiApi'
+import { fetchGuestDocument, parseCalendarPageDocument } from '~/services/bangumiApi'
 import { useTsugumiStore } from '~/stores/tsugumiStore'
 
 describe('Home Native UI Cache-Isolation & Likes Beautifier Regression', () => {
@@ -70,5 +70,26 @@ describe('Home Native UI Cache-Isolation & Likes Beautifier Regression', () => {
       { id: 'bob', name: 'Bob', url: '/user/bob' },
       { id: 'charlie', name: 'charlie', url: '/user/charlie' },
     ])
+  })
+
+  it('parseCalendarPageDocument extracts all weekdays from /calendar HTML fallback', () => {
+    const html = `
+      <dl class="week Mon"><dd><ul class="coverList">
+        <li style="background:url('//lain.bgm.tv/pic/cover/c/00/01/1001.jpg')">
+          <div class="info"><p><a href="/subject/1001" class="nav">周一测试番</a></p><small><a href="/subject/1001">Monday Anime</a></small></div>
+        </li>
+      </ul></dd></dl>
+      <dl class="week Sat"><dd><ul class="coverList">
+        <li><a href="/subject/1006" title="Saturday JP<br /><small>周六测试番</small>"><img src="//lain.bgm.tv/pic/cover/c/00/06/1006.jpg"></a></li>
+      </ul></dd></dl>
+    `
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const map = parseCalendarPageDocument(doc, new Set(['1001']))
+    expect(map[1]).toHaveLength(1)
+    expect(map[1][0].title).toBe('周一测试番')
+    expect(map[1][0].following).toBe(true)
+    expect(map[6]).toHaveLength(1)
+    expect(map[6][0].title).toBe('周六测试番')
+    expect(map[6][0].following).toBe(false)
   })
 })

@@ -256,6 +256,9 @@ onMounted(() => {
   else if (props.widget.id === 'featured') {
     store.enrichHomeFeaturedIfNeeded()
   }
+  else if (props.widget.id === 'onair') {
+    store.enrichHomeCalendarIfNeeded()
+  }
   else if (props.widget.id === 'rankQuick' && !store.activeQuickRankItems.length) {
     store.loadQuickRank(store.quickRankChannel)
   }

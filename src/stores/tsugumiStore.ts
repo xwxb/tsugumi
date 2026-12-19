@@ -818,22 +818,34 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     }
   }
 
+  let calendarEnriching = false
+
   async function enrichHomeCalendarIfNeeded() {
-    if (!homeData.value || isDevMock.value)
+    if (!homeData.value || isDevMock.value || calendarEnriching)
       return
-    const existingCount = Object.values(homeData.value.calendar).reduce((acc, arr) => acc + arr.length, 0)
-    if (existingCount >= 35)
+    // 原站首页 ul.calendarMini 仅渲染今明两天，周末两天合计常超过 35 部；
+    // 必须按「7 天是否都已有数据」而非总条目数判断是否需要补全整周放送表。
+    const populatedDays = Object.values(homeData.value.calendar).filter(arr => arr.length > 0).length
+    if (populatedDays >= 7)
       return
+    calendarEnriching = true
     try {
       const watchingIds = new Set(homeData.value.watching.map(w => w.id))
       const fullCal = await fetchFullCalendar(watchingIds)
       const fetchedTotal = Object.values(fullCal).reduce((acc, arr) => acc + arr.length, 0)
       if (fetchedTotal > 0 && homeData.value) {
-        homeData.value.calendar = fullCal
+        const merged: Record<number, typeof homeData.value.calendar[number]> = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [] }
+        for (let d = 1; d <= 7; d++) {
+          merged[d] = fullCal[d]?.length ? fullCal[d] : (homeData.value.calendar[d] || [])
+        }
+        homeData.value.calendar = merged
       }
     }
     catch {
       // keep DOM calendar
+    }
+    finally {
+      calendarEnriching = false
     }
   }
 
@@ -2614,6 +2626,7 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     removeHistoryItem,
     clearSubjectHistory,
     loadPersonalTimeline,
+    enrichHomeCalendarIfNeeded,
     enrichHomeFeaturedIfNeeded,
     loadQuickRank,
     loadChannelRankPreview,
