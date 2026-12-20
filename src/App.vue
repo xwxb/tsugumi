@@ -11,6 +11,7 @@ import RakuenView from '~/components/RakuenView.vue'
 import SearchCommandModal from '~/components/SearchCommandModal.vue'
 import SettingsDrawer from '~/components/SettingsDrawer.vue'
 import SideRail from '~/components/SideRail.vue'
+import SiteFooter from '~/components/SiteFooter.vue'
 import SubjectView from '~/components/SubjectView.vue'
 import ToastHost from '~/components/ToastHost.vue'
 import TopicView from '~/components/TopicView.vue'
@@ -173,6 +174,8 @@ onUnmounted(() => {
         <TopicView v-else-if="store.currentView === 'topic'" :key="`top_${store.currentTopicUrl}`" />
         <SubjectView v-else :key="`sub_${store.currentSubjectId}`" />
       </Transition>
+
+      <SiteFooter />
     </main>
 
     <SettingsDrawer />
