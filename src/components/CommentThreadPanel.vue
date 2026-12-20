@@ -29,7 +29,7 @@ import {
   Underline,
   X,
 } from 'lucide-vue-next'
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import TopicLikeBar from '~/components/TopicLikeBar.vue'
 import { useTsugumiStore } from '~/stores/tsugumiStore'
 import type {
@@ -208,10 +208,10 @@ function getSubSlice(floor: TopicCommentFloor): {
 function jumpToPostHashIfPresent() {
   if (typeof window === 'undefined')
     return
-  const m = (window.location.hash || '').match(/^#post_(\d+)$/)
-  if (!m)
+  const hashMatch = (window.location.hash || '').match(/^#post_(\d+)$/)
+  const postId = store.pendingPostHash || (hashMatch ? hashMatch[1] : '')
+  if (!postId)
     return
-  const postId = m[1]
   const parentFloor = props.floors.find(
     f => f.id === postId || f.subReplies.some(s => s.id === postId),
   )
@@ -221,7 +221,11 @@ function jumpToPostHashIfPresent() {
     expandedSubMap[parentFloor.id] = true
   }
   filterMode.value = 'all'
-  highlightedFloorId.value = parentFloor.id
+  keyword.value = ''
+  highlightedFloorId.value = postId
+  if (store.pendingPostHash === postId) {
+    store.pendingPostHash = ''
+  }
   nextTick(() => {
     requestAnimationFrame(() => {
       const rootNode = document.getElementById('tsugumi')?.shadowRoot || document
@@ -231,17 +235,22 @@ function jumpToPostHashIfPresent() {
     })
   })
   setTimeout(() => {
-    if (highlightedFloorId.value === parentFloor.id)
+    if (highlightedFloorId.value === postId)
       highlightedFloorId.value = ''
-  }, 2600)
+  }, 3500)
 }
 
 onMounted(() => {
   jumpToPostHashIfPresent()
+  window.addEventListener('hashchange', jumpToPostHashIfPresent)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('hashchange', jumpToPostHashIfPresent)
 })
 
 watch(
-  () => props.floors.length,
+  () => [props.floors.length, props.pageUrl, store.pendingPostHash] as const,
   () => {
     jumpToPostHashIfPresent()
   },
@@ -563,7 +572,7 @@ async function handleSubSubmit() {
               <!-- 楼中楼树（超过 5 条智能折叠中间层） -->
               <div v-if="fl.subReplies.length > 0" class="sub-replies-tree">
               <template v-for="sr in getSubSlice(fl).head" :key="sr.id">
-                <div :id="`tsu-floor-${sr.id}`" class="sub-reply-item">
+                <div :id="`tsu-floor-${sr.id}`" class="sub-reply-item" :class="{ 'is-highlighted': highlightedFloorId === sr.id }">
                   <a :href="sr.user.url" class="sub-avatar-link">
                     <img v-if="sr.user.avatar" :src="sr.user.avatar" :alt="sr.user.name" loading="lazy">
                     <div v-else class="avatar-placeholder mini" />
@@ -620,7 +629,7 @@ async function handleSubSubmit() {
               </button>
 
               <!-- 尾部最新一条楼中楼 -->
-              <div v-if="getSubSlice(fl).tail" :id="`tsu-floor-${getSubSlice(fl).tail!.id}`" class="sub-reply-item">
+              <div v-if="getSubSlice(fl).tail" :id="`tsu-floor-${getSubSlice(fl).tail!.id}`" class="sub-reply-item" :class="{ 'is-highlighted': highlightedFloorId === getSubSlice(fl).tail!.id }">
                 <a :href="getSubSlice(fl).tail!.user.url" class="sub-avatar-link">
                   <img
                     v-if="getSubSlice(fl).tail!.user.avatar"
@@ -1200,6 +1209,15 @@ async function handleSubSubmit() {
   display: flex;
   align-items: flex-start;
   gap: 9px;
+  border-radius: var(--radius-md);
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.sub-reply-item.is-highlighted {
+  padding: 6px 8px;
+  margin: -6px -8px;
+  background: color-mix(in srgb, var(--tsu-primary-soft) 72%, transparent);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--tsu-primary) 55%, transparent);
 }
 
 .sub-avatar-link img {

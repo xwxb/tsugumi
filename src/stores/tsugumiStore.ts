@@ -344,6 +344,7 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
   const currentView = ref<'home' | 'subject' | 'channel' | 'monoPortal' | 'rakuen' | 'browser' | 'user' | 'mono' | 'topic'>('home')
   const currentSubjectId = ref('')
   const pendingSubjectAnchor = ref<'comments' | ''>('')
+  const pendingPostHash = ref<string>('')
   const currentChannel = ref<ChannelSlug>('anime')
   const currentMonoPortalUrl = ref('/mono')
   const currentRakuenUrl = ref('/rakuen/topiclist')
@@ -1331,6 +1332,9 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
       return
     }
     rememberSessionUser(parseUserProfile(document))
+    const initPostM = (window.location.hash || '').match(/^#post_(\d+)$/)
+    if (initPostM)
+      pendingPostHash.value = initPostM[1]
     startNotifyPolling()
     const route = matchTsugumiRoute(window.location.pathname, window.location.search)
     if (!route) {
@@ -1342,6 +1346,9 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
       /^\/rakuen\/topic\/(?:group|subject|ep|crt|prsn)\/\d+/.test(window.location.pathname)
       && (route.view === 'mono' || route.view === 'topic')
     ) {
+      const bootPostM = (window.location.hash || '').match(/^#post_(\d+)$/)
+      if (bootPostM)
+        pendingPostHash.value = bootPostM[1]
       const targetWithHash = `${route.fullUrl}${window.location.hash || ''}`
       try {
         window.history.replaceState({ tsugumi: true }, '', targetWithHash)
@@ -1868,12 +1875,16 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
         }
       }
 
+      const navHashM = fullPathWithHash.match(/#post_(\d+)$/)
+      if (navHashM) {
+        pendingPostHash.value = navHashM[1]
+      }
       const curFullPath = `${window.location.pathname}${window.location.search}${window.location.hash || ''}`
       if (pushHistory && curFullPath !== fullPathWithHash) {
         window.history.pushState({ tsugumi: true }, '', fullPathWithHash)
       }
       syncDocumentFlags()
-      if (!pendingSubjectAnchor.value) {
+      if (!pendingSubjectAnchor.value && !pendingPostHash.value) {
         window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
       }
     }
@@ -2596,6 +2607,7 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     currentView,
     currentSubjectId,
     pendingSubjectAnchor,
+    pendingPostHash,
     currentChannel,
     currentMonoPortalUrl,
     currentRakuenUrl,
