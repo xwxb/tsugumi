@@ -241,6 +241,102 @@ export async function postTimelineSay(text: string, formhash: string): Promise<v
 }
 
 /**
+ * 删除单条个人时间线 (`/erase/tml/:id?gh=...&ajax=1`)
+ */
+export async function deleteTimelineItem(deleteUrlOrId: string, gh: string): Promise<void> {
+  const raw = (deleteUrlOrId || '').trim()
+  if (!raw)
+    throw new Error('无效的时间线条目')
+
+  let url = raw
+  if (!raw.includes('/erase/tml/')) {
+    const numId = raw.replace(/^tml_/, '')
+    if (!/^\d+$/.test(numId))
+      throw new Error('无法识别该时间线 ID')
+    if (!gh)
+      throw new Error('未检测到登录令牌 (gh)，请先登录 Bangumi')
+    url = `/erase/tml/${numId}?gh=${encodeURIComponent(gh)}`
+  }
+  else if (!/[?&]gh=/.test(url)) {
+    if (!gh)
+      throw new Error('未检测到登录令牌 (gh)，请先登录 Bangumi')
+    url = `${url}${url.includes('?') ? '&' : '?'}gh=${encodeURIComponent(gh)}`
+  }
+
+  if (!/[?&]ajax=1/.test(url)) {
+    url = `${url}${url.includes('?') ? '&' : '?'}ajax=1`
+  }
+
+  const res = await fetchWithTimeout(url, {
+    method: 'GET',
+    headers: {
+      'Accept': 'application/json, text/javascript, */*; q=0.01',
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+  })
+  const rawText = await res.text()
+  if (rawText.trim().startsWith('{')) {
+    try {
+      const json = JSON.parse(rawText) as { status?: string, message?: string }
+      if (json.status && json.status !== 'ok') {
+        throw new Error(json.message || '原站拒绝了本次删除请求')
+      }
+    }
+    catch (err) {
+      if (err instanceof Error && !err.message.includes('JSON'))
+        throw err
+    }
+  }
+}
+
+/**
+ * 回复单条时间线吐槽 (`/user/:uid/timeline/status/:id` 或 `/timeline/:id/ajax/reply`)
+ */
+export async function submitTimelineReply(
+  formAction: string,
+  formhash: string,
+  content: string,
+  inputName = 'content',
+): Promise<void> {
+  const trimmed = content.trim()
+  if (!trimmed)
+    throw new Error('请输入回复内容')
+  if (!formAction || !formhash)
+    throw new Error('未检测到回复表单或登录态，请先登录 Bangumi')
+
+  const params = new URLSearchParams()
+  params.set('formhash', formhash)
+  params.set(inputName || 'content', trimmed)
+  params.set('submit', '回复')
+
+  const actionUrl = formAction.includes('ajax=1')
+    ? formAction
+    : `${formAction}${formAction.includes('?') ? '&' : '?'}ajax=1`
+
+  const res = await fetchWithTimeout(actionUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    body: params.toString(),
+  })
+  const rawText = await res.text()
+  if (rawText.trim().startsWith('{')) {
+    try {
+      const json = JSON.parse(rawText) as { status?: string, message?: string }
+      if (json.status && json.status !== 'ok') {
+        throw new Error(json.message || '原站拒绝了本次回复请求')
+      }
+    }
+    catch (err) {
+      if (err instanceof Error && !err.message.includes('JSON'))
+        throw err
+    }
+  }
+}
+
+/**
  * 发表讨论回帖或楼中楼子回复（兼容 `/ep`、`/group/topic`、`/subject/topic`、`/blog`、`/character`、`/person`）
  */
 export async function submitBangumiReply(

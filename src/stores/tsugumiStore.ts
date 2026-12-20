@@ -29,9 +29,11 @@ import {
   parseTopicPage,
   parseUserPage,
   parseUserProfile,
+  parseTimelineStatusReplies,
   parseUserTimelinePage,
 } from '~/parsers'
 import {
+  deleteTimelineItem,
   fetchFullCalendar,
   fetchGuestDocument,
   fetchNotifySummary,
@@ -42,6 +44,7 @@ import {
   postTimelineSay,
   removeSubjectCollection,
   submitBangumiReply,
+  submitTimelineReply,
   toggleBangumiLike,
   triggerSameOriginAction,
   updateEpisodeStatus,
@@ -69,6 +72,7 @@ import type {
   SubjectPageData,
   TimelineEntry,
   TimelineFilterType,
+  TimelineRepliesData,
   TopicLikeReaction,
   TopicLikeTarget,
   TopicPageData,
@@ -828,7 +832,11 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     myTimelineError.value = ''
     try {
       const doc = await fetchUserTimelineDocument(uid, filter)
-      const parsed = parseUserTimelinePage(doc, activeUser.value)
+      const parsed = parseUserTimelinePage(doc, activeUser.value, {
+        gh: activeUser.value.gh,
+        viewerId: activeUser.value.id,
+        isSelf: true,
+      })
       myTimelineCache.value = {
         ...myTimelineCache.value,
         [filter]: parsed.items,
@@ -2301,6 +2309,126 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     myTimelineCache.value = {}
   }
 
+  async function deleteUserTimelineEntry(item: TimelineEntry): Promise<boolean> {
+    const page = activeUserPage.value
+    const pageItems = page?.tab === 'timeline' ? page.timeline.items : null
+    const pageIdx = pageItems ? pageItems.findIndex(it => it.id === item.id) : -1
+    const savedHeader = item.dateHeader
+    let transferredHeader = false
+
+    // 1. 乐观移除（若被删项带有日期分组标题，则顺延给紧邻的下一条未带标题的记录）
+    if (pageItems && pageIdx >= 0) {
+      pageItems.splice(pageIdx, 1)
+      if (savedHeader && pageItems[pageIdx] && !pageItems[pageIdx].dateHeader) {
+        pageItems[pageIdx].dateHeader = savedHeader
+        transferredHeader = true
+      }
+    }
+
+    // 同步乐观移除首页「我的动态」缓存中的对应记录
+    const cacheBackup: Array<{ key: TimelineFilterType, idx: number, entry: TimelineEntry }> = []
+    for (const key of Object.keys(myTimelineCache.value) as TimelineFilterType[]) {
+      const list = myTimelineCache.value[key]
+      if (!list)
+        continue
+      const idx = list.findIndex(it => it.id === item.id)
+      if (idx >= 0) {
+        cacheBackup.push({ key, idx, entry: list[idx] })
+        list.splice(idx, 1)
+      }
+    }
+
+    if (isDevMock.value) {
+      pushToast('已删除该条时间线', 'info')
+      return true
+    }
+
+    try {
+      const gh = page?.timeline.sayFormhash || activeUser.value.gh
+      await deleteTimelineItem(item.deleteUrl || item.id, gh)
+      // 清除同一用户其它筛选标签页的旧缓存，避免切换后残留
+      const ownerId = page?.owner.id || activeUser.value.id
+      if (ownerId) {
+        const prefix = `/user/${encodeURIComponent(ownerId)}/timeline`
+        for (const k of Object.keys(userCache.value)) {
+          if (k !== page?.url && k.startsWith(prefix)) {
+            delete userCache.value[k]
+          }
+        }
+      }
+      pushToast('已删除该条时间线', 'info')
+      return true
+    }
+    catch (err: any) {
+      // 失败回滚
+      if (pageItems && pageIdx >= 0) {
+        if (transferredHeader && pageItems[pageIdx]) {
+          pageItems[pageIdx].dateHeader = undefined
+        }
+        pageItems.splice(pageIdx, 0, item)
+      }
+      for (const b of cacheBackup) {
+        const list = myTimelineCache.value[b.key]
+        if (list)
+          list.splice(b.idx, 0, b.entry)
+      }
+      pushToast(`删除时间线失败：${err?.message || '未知错误'}`, 'error')
+      return false
+    }
+  }
+
+  async function loadTimelineReplies(replyUrl: string): Promise<TimelineRepliesData> {
+    if (isDevMock.value) {
+      return {
+        replies: [],
+        canReply: true,
+        formAction: replyUrl,
+        formhash: 'mock-gh',
+        inputName: 'content',
+      }
+    }
+    const doc = await fetchSameOriginDocument(replyUrl)
+    return parseTimelineStatusReplies(doc, replyUrl)
+  }
+
+  async function replyToTimelineEntry(
+    item: TimelineEntry,
+    form: TimelineRepliesData,
+    text: string,
+  ): Promise<TimelineRepliesData> {
+    const trimmed = text.trim()
+    if (!trimmed)
+      throw new Error('请输入回复内容')
+
+    if (isDevMock.value) {
+      const next: TimelineRepliesData = {
+        ...form,
+        replies: [
+          ...form.replies,
+          {
+            id: `tr_${Date.now()}`,
+            userId: activeUser.value.id || 'me',
+            userName: activeUser.value.name || '我',
+            userUrl: activeUser.value.url || '/user/me',
+            content: trimmed,
+            time: '刚刚',
+          },
+        ],
+      }
+      item.replyCount = next.replies.length
+      pushToast('回复已发送', 'success')
+      return next
+    }
+
+    const fh = form.formhash || activeUser.value.gh
+    await submitTimelineReply(form.formAction, fh, trimmed, form.inputName)
+    pushToast('回复已发送', 'success')
+    const freshDoc = await fetchSameOriginDocument(item.replyUrl || form.formAction)
+    const freshData = parseTimelineStatusReplies(freshDoc, item.replyUrl || form.formAction)
+    item.replyCount = freshData.replies.length
+    return freshData
+  }
+
   async function toggleUserFriendRelation(page: UserPageData) {
     const targetHref = page.owner.isFriend ? page.owner.disconnectHref : page.owner.connectHref
     if (!targetHref && !isDevMock.value)
@@ -2732,6 +2860,9 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     saveUserListCollection,
     removeUserListCollection,
     submitUserTimelineSay,
+    deleteUserTimelineEntry,
+    loadTimelineReplies,
+    replyToTimelineEntry,
     toggleUserFriendRelation,
     toggleMonoCollect,
     submitPageReply,

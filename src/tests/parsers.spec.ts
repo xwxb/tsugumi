@@ -15,6 +15,7 @@ import {
   parseTopicPage,
   parseUserPage,
   parseUserProfile,
+  parseTimelineStatusReplies,
   parseUserTimelinePage,
   sanitizeRichHtml,
 } from '~/parsers'
@@ -1474,6 +1475,91 @@ describe('Timeline Relation / Batch Items & Single-Choice Likes Regression', () 
   })
 })
 
+describe('parseUserTimelinePage & parseTimelineStatusReplies (full native parity)', () => {
+  it('parses deleteUrl, replyUrl, replyCount, source, thumbs, and likes_grid + data_likes_list', () => {
+    const html = `
+      <html>
+        <head></head>
+        <body>
+          <div id="headerProfile">
+            <div class="nameSingle"><a href="/user/xban">XBan</a></div>
+          </div>
+          <div id="timeline">
+            <h4 class="Header">今天</h4>
+            <ul>
+              <li id="tml_75557424" class="clearit tml_item">
+                <span class="info_full clearit">
+                  看过 <a class="l" href="https://bgm.tv/subject/622288">FX戦士くるみちゃん</a>
+                  <div class="collectInfo"><div class="comment"><span class="starstop-s"><span class="starlight stars6"></span></span> 挺有意思</div></div>
+                  <div class="card"><div class="container">
+                    <a href="https://bgm.tv/subject/622288"><span class="cover"><img src="//lain.bgm.tv/r/200/pic/cover/l/d3/99/622288_nmbC3.jpg" /></span></a>
+                    <div class="inner"><p class="title"><a href="https://bgm.tv/subject/622288">FX战士久留美</a></p></div>
+                  </div></div>
+                  <div class="likes_grid" id="likes_grid_53519377"></div>
+                  <div class="post_actions date">
+                    <a class="tml_comment l" href="https://bgm.tv/user/xban/timeline/status/75557424">2 条回复</a> ·
+                    <span class="titleTip" title="2026-12-19 19:13">18小时前</span> · mobile
+                    <a class="tml_del" href="/erase/tml/75557424?gh=abc12345" title="删除">del</a>
+                  </div>
+                </span>
+              </li>
+              <li id="tml_75542764" class="clearit tml_item">
+                <span class="info_full clearit">
+                  <a class="l rr" href="https://bgm.tv/user/massacre_martyr"><span class="cover"><img alt="ginko" src="//lain.bgm.tv/pic/user/l/000/81/55/815548.jpg" width="60" /></span></a>
+                  将 <a class="l" href="https://bgm.tv/user/massacre_martyr">ginko</a> 加为了好友
+                  <div class="post_actions date">
+                    <span class="titleTip" title="2026-12-19 08:00">1天前</span> · web
+                  </div>
+                </span>
+              </li>
+            </ul>
+          </div>
+          <script>
+            var data_likes_list = {"53519377":[{"type":40,"main_id":"622288","value":"0","total":1,"emoji":"44","users":[{"username":"hibiki916","nickname":"秋蘊藉"}]}]};
+          </script>
+        </body>
+      </html>
+    `
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const parsed = parseUserTimelinePage(doc, { id: 'xban', name: 'XBan' }, { gh: 'abc12345', viewerId: 'xban', isSelf: true })
+    expect(parsed.items).toHaveLength(2)
 
+    const first = parsed.items[0]
+    expect(first.deleteUrl).toBe('/erase/tml/75557424?gh=abc12345')
+    expect(first.replyUrl).toBe('/user/xban/timeline/status/75557424')
+    expect(first.replyCount).toBe(2)
+    expect(first.source).toBe('mobile')
+    expect(first.likes).toHaveLength(1)
+    expect(first.likes?.[0].total).toBe(1)
+    expect(first.likeTarget).toEqual({ type: '40', mainId: '622288', relatedId: '53519377' })
 
+    const second = parsed.items[1]
+    // fallback deleteUrl synthesized when isSelf + gh present
+    expect(second.deleteUrl).toBe('/erase/tml/75542764?gh=abc12345')
+    expect(second.source).toBe('web')
+    expect(second.thumbs).toHaveLength(1)
+    expect(second.thumbs?.[0].url).toBe('/user/massacre_martyr')
+  })
 
+  it('parses timeline status replies and form metadata', () => {
+    const html = `
+      <html><body>
+        <ul class="sub_reply_list">
+          <li id="reply_1"><a class="l" href="/user/alice">Alice</a>: 说得对 <small class="grey">10分钟前</small></li>
+        </ul>
+        <form action="/timeline/75557424/ajax/reply" method="post">
+          <input type="hidden" name="formhash" value="fh999" />
+          <textarea name="content"></textarea>
+        </form>
+      </body></html>
+    `
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const res = parseTimelineStatusReplies(doc, '/user/xban/timeline/status/75557424')
+    expect(res.canReply).toBe(true)
+    expect(res.formAction).toBe('/timeline/75557424/ajax/reply')
+    expect(res.formhash).toBe('fh999')
+    expect(res.replies).toHaveLength(1)
+    expect(res.replies[0].userName).toBe('Alice')
+    expect(res.replies[0].content).toBe('说得对')
+  })
+})

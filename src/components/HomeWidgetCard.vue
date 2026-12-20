@@ -319,6 +319,24 @@ const activeFeaturedBrowserHref = computed(() => {
   return `/${ch}/browser?sort=rank`
 })
 
+const confirmDeleteHomeTmlId = ref('')
+const deletingHomeTmlId = ref('')
+
+async function confirmDeleteHomeTml(item: TimelineEntry) {
+  if (deletingHomeTmlId.value)
+    return
+  deletingHomeTmlId.value = item.id
+  try {
+    const ok = await store.deleteUserTimelineEntry(item)
+    if (ok && confirmDeleteHomeTmlId.value === item.id) {
+      confirmDeleteHomeTmlId.value = ''
+    }
+  }
+  finally {
+    deletingHomeTmlId.value = ''
+  }
+}
+
 function timelineTargetHref(item: TimelineEntry): string {
   return item.targetUrl || item.subject?.url || ''
 }
@@ -723,7 +741,37 @@ function handleSmartLink(href: string, e?: MouseEvent) {
                 {{ item.comment }}
               </p>
             </div>
-            <span class="feed-time tsu-tabular" :title="item.exactTime">{{ item.time }}</span>
+            <div class="feed-tail">
+              <span class="feed-time tsu-tabular" :title="item.exactTime">{{ item.time }}</span>
+              <template v-if="item.deleteUrl || /^tml_\d+$/.test(item.id)">
+                <div v-if="confirmDeleteHomeTmlId === item.id" class="feed-del-confirm" @click.stop>
+                  <button
+                    type="button"
+                    class="feed-del-yes"
+                    :disabled="deletingHomeTmlId === item.id"
+                    @click="confirmDeleteHomeTml(item)"
+                  >
+                    {{ deletingHomeTmlId === item.id ? '删' : '删?' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="feed-del-no"
+                    @click="confirmDeleteHomeTmlId = ''"
+                  >
+                    ×
+                  </button>
+                </div>
+                <button
+                  v-else
+                  type="button"
+                  class="feed-del-btn"
+                  title="删除这条时间线"
+                  @click.stop="confirmDeleteHomeTmlId = item.id"
+                >
+                  <X :size="11" />
+                </button>
+              </template>
+            </div>
           </li>
         </ul>
       </div>
@@ -1900,6 +1948,60 @@ function handleSmartLink(href: string, e?: MouseEvent) {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.feed-tail {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.feed-del-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: var(--tsu-text-3);
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.feed-row:hover .feed-del-btn,
+.feed-del-btn:focus-visible {
+  opacity: 1;
+}
+
+.feed-del-btn:hover {
+  color: var(--tsu-rose, #e11d48);
+  background: rgba(225, 29, 72, 0.1);
+}
+
+.feed-del-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.feed-del-yes {
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-rose, #e11d48);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 660;
+}
+
+.feed-del-no {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--tsu-surface-subtle);
+  color: var(--tsu-text-2);
+  font-size: 11px;
 }
 
 .feed-time {

@@ -84,6 +84,17 @@ export interface TimelineEntry {
   stars?: number // 1..10 收藏打分（若有）
   time: string
   exactTime?: string
+  source?: string
+  deleteUrl?: string
+  replyUrl?: string
+  replyCount?: number
+  thumbs?: Array<{
+    url: string
+    image: string
+    title?: string
+  }>
+  likes?: TopicLikeReaction[]
+  likeTarget?: TopicLikeTarget | null
   subject?: {
     id: string
     title: string
@@ -94,6 +105,23 @@ export interface TimelineEntry {
     score: string
     votes: string
   }
+}
+
+export interface TimelineReplyItem {
+  id: string
+  userId: string
+  userName: string
+  userUrl: string
+  content: string
+  time: string
+}
+
+export interface TimelineRepliesData {
+  replies: TimelineReplyItem[]
+  canReply: boolean
+  formAction: string
+  formhash: string
+  inputName: string
 }
 
 export type TimelineFilterType = 'all' | 'progress' | 'subject' | 'say' | 'blog'
@@ -598,6 +626,7 @@ export interface UserPageData {
     filterOptions: BrowserNavOption[]
     canPostSay: boolean
     sayFormhash: string
+    rssUrl?: string
     items: TimelineEntry[]
   }
   mono: {

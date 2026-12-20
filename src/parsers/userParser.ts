@@ -926,6 +926,7 @@ function parseTimelineSubpage(
   doc: Document,
   owner: UserProfileBanner,
   viewerGh: string,
+  viewerId: string,
   baseUrl: URL,
 ): UserPageData['timeline'] {
   const activeFilter = baseUrl.searchParams.get('type') || 'all'
@@ -954,17 +955,30 @@ function parseTimelineSubpage(
   const formhashInput = sayForm?.querySelector<HTMLInputElement>('input[name="formhash"]')
   const sayFormhash = formhashInput?.value || (owner.isSelf ? viewerGh : '')
 
-  const parsedTml = parseUserTimelinePage(doc, {
-    id: owner.id,
-    name: owner.name,
-    avatar: owner.avatar,
-  })
+  const parsedTml = parseUserTimelinePage(
+    doc,
+    {
+      id: owner.id,
+      name: owner.name,
+      avatar: owner.avatar,
+    },
+    {
+      gh: sayFormhash || viewerGh,
+      viewerId,
+      isSelf: owner.isSelf,
+    },
+  )
+
+  const rssAnchor = doc.querySelector<HTMLAnchorElement>('#columnTimelineB a[href*="/feed/user/"], a[href*="/feed/user/"][href*="/timeline"]')
+  const rssUrl = resolveLocalHref(rssAnchor?.getAttribute('href'), baseUrl)
+    || (owner.id ? `/feed/user/${encodeURIComponent(owner.id)}/timeline` : '')
 
   return {
     activeFilter,
     filterOptions,
     canPostSay: Boolean(sayForm) || Boolean(owner.isSelf && sayFormhash),
     sayFormhash,
+    rssUrl,
     items: parsedTml.items,
   }
 }
@@ -1265,7 +1279,7 @@ export function parseUserPage(doc: Document, currentUrl: string): UserPageData {
       ? parseCollectionData(doc, routeMeta.listChannel, routeMeta.listStatus, owner.isSelf, baseUrl)
       : emptyCollection,
     timeline: routeMeta.tab === 'timeline'
-      ? parseTimelineSubpage(doc, owner, viewer.gh, baseUrl)
+      ? parseTimelineSubpage(doc, owner, viewer.gh, viewer.id, baseUrl)
       : emptyTimeline,
     mono: routeMeta.tab === 'mono' ? parseMonoSubpage(doc, routeMeta.monoSub, baseUrl) : emptyMono,
     blog: routeMeta.tab === 'blog' ? parseBlogSubpage(doc, routeMeta.blogTag, baseUrl) : emptyBlog,

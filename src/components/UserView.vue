@@ -27,7 +27,9 @@ import {
   MessageSquare,
   MessageSquarePlus,
   Rows3,
+  Rss,
   Search,
+  Send,
   Settings,
   Star,
   Tag,
@@ -38,11 +40,14 @@ import {
 } from 'lucide-vue-next'
 import { computed, reactive, ref, watch } from 'vue'
 import { useTsugumiStore } from '~/stores/tsugumiStore'
+import TopicLikeBar from './TopicLikeBar.vue'
 import type {
   CollectionState,
   CollectionStatusSlug,
   InterestType,
   SubjectCategory,
+  TimelineEntry,
+  TimelineRepliesData,
   UserCollectionItem,
   UserNetworkBadge,
   UserStatsSummary,
@@ -60,6 +65,15 @@ const tagSearchKeyword = ref('')
 const pageJumpInput = ref('')
 const sayDraft = ref('')
 const postingSay = ref(false)
+
+// 时间胶囊：单条删除二次确认与内联状态回复抽屉
+const confirmDeleteTmlId = ref('')
+const deletingTmlId = ref('')
+const openReplyTmlId = ref('')
+const replyLoadingId = ref('')
+const replyPostingId = ref('')
+const replyDataMap = ref<Record<string, TimelineRepliesData>>({})
+const replyDraftMap = ref<Record<string, string>>({})
 
 // 本人收藏片单内联编辑状态
 const editingItemId = ref('')
@@ -79,6 +93,8 @@ watch(
     tagSearchKeyword.value = ''
     pageJumpInput.value = ''
     editingItemId.value = ''
+    confirmDeleteTmlId.value = ''
+    openReplyTmlId.value = ''
   },
 )
 
@@ -295,6 +311,76 @@ async function handlePostSay() {
   }
   finally {
     postingSay.value = false
+  }
+}
+
+function canDeleteTimelineItem(item: TimelineEntry): boolean {
+  if (item.deleteUrl)
+    return true
+  return Boolean(data.value?.owner.isSelf && /^tml_\d+$/.test(item.id))
+}
+
+async function confirmDeleteTimeline(item: TimelineEntry) {
+  if (deletingTmlId.value)
+    return
+  deletingTmlId.value = item.id
+  try {
+    const ok = await store.deleteUserTimelineEntry(item)
+    if (ok) {
+      if (confirmDeleteTmlId.value === item.id)
+        confirmDeleteTmlId.value = ''
+      if (openReplyTmlId.value === item.id)
+        openReplyTmlId.value = ''
+    }
+  }
+  finally {
+    deletingTmlId.value = ''
+  }
+}
+
+async function toggleTimelineReplies(item: TimelineEntry) {
+  if (!item.replyUrl)
+    return
+  if (openReplyTmlId.value === item.id) {
+    openReplyTmlId.value = ''
+    return
+  }
+  openReplyTmlId.value = item.id
+  if (replyDataMap.value[item.id])
+    return
+  replyLoadingId.value = item.id
+  try {
+    const res = await store.loadTimelineReplies(item.replyUrl)
+    replyDataMap.value = { ...replyDataMap.value, [item.id]: res }
+    if (res.replies.length > (item.replyCount || 0)) {
+      item.replyCount = res.replies.length
+    }
+  }
+  catch (err: any) {
+    store.pushToast(`加载回复失败：${err?.message || '网络异常'}`, 'error')
+  }
+  finally {
+    if (replyLoadingId.value === item.id)
+      replyLoadingId.value = ''
+  }
+}
+
+async function handleSubmitTimelineReply(item: TimelineEntry) {
+  const form = replyDataMap.value[item.id]
+  const draft = (replyDraftMap.value[item.id] || '').trim()
+  if (!form || !draft || replyPostingId.value)
+    return
+  replyPostingId.value = item.id
+  try {
+    const fresh = await store.replyToTimelineEntry(item, form, draft)
+    replyDataMap.value = { ...replyDataMap.value, [item.id]: fresh }
+    replyDraftMap.value = { ...replyDraftMap.value, [item.id]: '' }
+  }
+  catch (err: any) {
+    store.pushToast(`回复失败：${err?.message || '未知错误'}`, 'error')
+  }
+  finally {
+    replyPostingId.value = ''
   }
 }
 </script>
@@ -1171,16 +1257,29 @@ async function handlePostSay() {
     <!-- ===================================================================== -->
     <div v-else-if="data.tab === 'timeline'" class="timeline-stage">
       <div class="user-card subpage-bar">
-        <div class="subtab-pills wrap">
+        <div class="tml-toolbar-row">
+          <div class="subtab-pills wrap">
+            <a
+              v-for="fo in data.timeline.filterOptions"
+              :key="fo.href"
+              :href="fo.href"
+              class="sub-pill"
+              :class="{ 'is-active': fo.active }"
+              @click="openNavHref(fo.href, $event)"
+            >
+              {{ fo.label }}
+            </a>
+          </div>
           <a
-            v-for="fo in data.timeline.filterOptions"
-            :key="fo.href"
-            :href="fo.href"
-            class="sub-pill"
-            :class="{ 'is-active': fo.active }"
-            @click="openNavHref(fo.href, $event)"
+            v-if="data.timeline.rssUrl"
+            :href="data.timeline.rssUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="tml-rss-link"
+            :title="`订阅 ${data.owner.name} 的时间胶囊 RSS`"
           >
-            {{ fo.label }}
+            <Rss :size="13" />
+            <span>RSS</span>
           </a>
         </div>
 
@@ -1196,7 +1295,12 @@ async function handlePostSay() {
             type="text"
             placeholder="说点什么..."
             maxlength="380"
+            @keydown.meta.enter.prevent="handlePostSay"
+            @keydown.ctrl.enter.prevent="handlePostSay"
           >
+          <span v-if="sayDraft.length > 0" class="say-char-count tsu-tabular">
+            {{ sayDraft.length }}/380
+          </span>
           <button
             type="submit"
             class="say-submit-btn tsu-pressable"
@@ -1246,7 +1350,44 @@ async function handlePostSay() {
                 </template>
                 <span v-if="item.actionSuffix" class="tml-action">{{ item.actionSuffix }}</span>
                 <span v-if="item.stars" class="my-score-pill mini tsu-tabular">★ {{ item.stars }}</span>
-                <time class="tml-time tsu-tabular" :title="item.exactTime">{{ item.time }}</time>
+
+                <div class="tml-meta-right">
+                  <time class="tml-time tsu-tabular" :title="item.exactTime">{{ item.time }}</time>
+                  <span v-if="item.source" class="tml-source">{{ item.source }}</span>
+
+                  <!-- 删除时间线（原站 tml_del 对齐，内置防误触二次确认） -->
+                  <template v-if="canDeleteTimelineItem(item)">
+                    <div v-if="confirmDeleteTmlId === item.id" class="tml-del-confirm" @click.stop>
+                      <button
+                        type="button"
+                        class="tml-del-yes tsu-pressable"
+                        :disabled="deletingTmlId === item.id"
+                        @click="confirmDeleteTimeline(item)"
+                      >
+                        <Loader2 v-if="deletingTmlId === item.id" :size="11" class="spin" />
+                        <span>{{ deletingTmlId === item.id ? '删除中' : '确认删除' }}</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="tml-del-cancel"
+                        :disabled="deletingTmlId === item.id"
+                        @click="confirmDeleteTmlId = ''"
+                      >
+                        取消
+                      </button>
+                    </div>
+                    <button
+                      v-else
+                      type="button"
+                      class="tml-del-btn"
+                      title="删除这条时间线"
+                      aria-label="删除这条时间线"
+                      @click.stop="confirmDeleteTmlId = item.id"
+                    >
+                      <X :size="13" />
+                    </button>
+                  </template>
+                </div>
               </div>
 
               <p v-if="item.comment" class="tml-comment">
@@ -1268,6 +1409,112 @@ async function handlePostSay() {
                     {{ item.subject.info }}
                   </p>
                 </div>
+              </div>
+
+              <!-- 好友头像 / 人物 / 批量收藏缩略图墙 -->
+              <div v-else-if="item.thumbs && item.thumbs.length > 0" class="tml-thumbs-row">
+                <a
+                  v-for="(th, tIdx) in item.thumbs"
+                  :key="`${item.id}_th_${tIdx}`"
+                  :href="th.url || undefined"
+                  class="tml-thumb-item"
+                  :title="th.title"
+                  @click="th.url ? openNavHref(th.url, $event) : undefined"
+                >
+                  <img :src="th.image" :alt="th.title || ''" loading="lazy">
+                </a>
+              </div>
+
+              <!-- 底部交互行：贴贴反应 + 状态吐槽回复 -->
+              <div
+                v-if="(item.likes && item.likes.length > 0) || item.likeTarget || item.replyUrl"
+                class="tml-actions-footer"
+              >
+                <TopicLikeBar
+                  v-if="(item.likes && item.likes.length > 0) || item.likeTarget"
+                  :likes="item.likes || []"
+                  :like-target="item.likeTarget"
+                  size="sm"
+                />
+
+                <button
+                  v-if="item.replyUrl"
+                  type="button"
+                  class="tml-reply-btn"
+                  :class="{ 'is-open': openReplyTmlId === item.id }"
+                  @click="toggleTimelineReplies(item)"
+                >
+                  <MessageSquare :size="12" />
+                  <span>{{ item.replyCount && item.replyCount > 0 ? `回复 · ${item.replyCount}` : '回复' }}</span>
+                </button>
+              </div>
+
+              <!-- 展开的时间线回复抽屉 -->
+              <div v-if="openReplyTmlId === item.id && item.replyUrl" class="tml-reply-drawer">
+                <div class="tml-reply-drawer-head">
+                  <span class="tml-reply-drawer-title">时间线回复</span>
+                  <a
+                    :href="item.replyUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="tml-reply-ext-link"
+                  >
+                    <span>原页</span>
+                    <ArrowUpRight :size="11" />
+                  </a>
+                </div>
+
+                <div v-if="replyLoadingId === item.id" class="tml-reply-loading">
+                  <Loader2 :size="13" class="spin" />
+                  <span>正在加载回复...</span>
+                </div>
+
+                <template v-else-if="replyDataMap[item.id]">
+                  <div v-if="replyDataMap[item.id].replies.length === 0" class="tml-reply-empty">
+                    暂无回复，来说两句吧
+                  </div>
+                  <div v-else class="tml-reply-list">
+                    <div
+                      v-for="rp in replyDataMap[item.id].replies"
+                      :key="rp.id"
+                      class="tml-reply-item"
+                    >
+                      <a
+                        :href="rp.userUrl"
+                        class="tml-reply-author"
+                        @click="openNavHref(rp.userUrl, $event)"
+                      >
+                        {{ rp.userName }}
+                      </a>
+                      <span class="tml-reply-text">{{ rp.content }}</span>
+                      <span v-if="rp.time" class="tml-reply-time tsu-tabular">{{ rp.time }}</span>
+                    </div>
+                  </div>
+
+                  <form
+                    v-if="replyDataMap[item.id].canReply"
+                    class="tml-reply-form"
+                    @submit.prevent="handleSubmitTimelineReply(item)"
+                  >
+                    <input
+                      v-model="replyDraftMap[item.id]"
+                      type="text"
+                      placeholder="回复这条动态..."
+                      maxlength="380"
+                      @keydown.meta.enter.prevent="handleSubmitTimelineReply(item)"
+                      @keydown.ctrl.enter.prevent="handleSubmitTimelineReply(item)"
+                    >
+                    <button
+                      type="submit"
+                      class="tml-reply-send tsu-pressable"
+                      :disabled="!(replyDraftMap[item.id] || '').trim() || replyPostingId === item.id"
+                    >
+                      <Loader2 v-if="replyPostingId === item.id" :size="12" class="spin" />
+                      <Send v-else :size="12" />
+                      <span>{{ replyPostingId === item.id ? '发送中' : '发送' }}</span>
+                    </button>
+                  </form>
+                </template>
               </div>
             </div>
           </div>
@@ -3223,10 +3470,289 @@ async function handlePostSay() {
   color: var(--tsu-primary-ink);
 }
 
-.tml-time {
+.tml-toolbar-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tml-rss-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--tsu-border);
+  background: var(--tsu-surface-subtle);
+  color: var(--tsu-text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.tml-rss-link:hover {
+  color: var(--tsu-primary-ink);
+  border-color: var(--tsu-primary);
+  background: var(--tsu-primary-soft);
+}
+
+.say-char-count {
+  font-size: 11px;
+  color: var(--tsu-text-3);
+  flex-shrink: 0;
+}
+
+.tml-meta-right {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tml-time {
   font-size: 11.5px;
   color: var(--tsu-text-3);
+}
+
+.tml-source {
+  font-size: 11px;
+  color: var(--tsu-text-3);
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-surface-subtle);
+}
+
+.tml-del-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: var(--tsu-text-3);
+  opacity: 0.35;
+  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.tml-row:hover .tml-del-btn,
+.tml-del-btn:focus-visible {
+  opacity: 1;
+}
+
+.tml-del-btn:hover {
+  color: var(--tsu-rose, #e11d48);
+  background: rgba(225, 29, 72, 0.1);
+}
+
+.tml-del-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tml-del-yes {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-rose, #e11d48);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 660;
+}
+
+.tml-del-yes:disabled {
+  opacity: 0.6;
+}
+
+.tml-del-cancel {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-surface-subtle);
+  color: var(--tsu-text-2);
+  font-size: 11px;
+}
+
+.tml-del-cancel:hover {
+  color: var(--tsu-text-1);
+}
+
+.tml-thumbs-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tml-thumb-item {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--tsu-border);
+  background: var(--tsu-surface-subtle);
+  flex-shrink: 0;
+}
+
+.tml-thumb-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.tml-actions-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.tml-reply-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  color: var(--tsu-text-2);
+  background: var(--tsu-surface-subtle);
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.tml-reply-btn:hover,
+.tml-reply-btn.is-open {
+  color: var(--tsu-primary-ink);
+  background: var(--tsu-primary-soft);
+}
+
+.tml-reply-drawer {
+  margin-top: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--tsu-surface-subtle);
+  border: 1px solid var(--tsu-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 600px;
+}
+
+.tml-reply-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--tsu-text-3);
+}
+
+.tml-reply-drawer-title {
+  font-weight: 660;
+  color: var(--tsu-text-2);
+}
+
+.tml-reply-ext-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--tsu-text-3);
+}
+
+.tml-reply-ext-link:hover {
+  color: var(--tsu-primary-ink);
+}
+
+.tml-reply-loading,
+.tml-reply-empty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--tsu-text-3);
+  padding: 2px 0;
+}
+
+.tml-reply-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tml-reply-item {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.tml-reply-author {
+  font-weight: 660;
+  color: var(--tsu-primary-ink);
+  flex-shrink: 0;
+}
+
+.tml-reply-text {
+  color: var(--tsu-text-1);
+  word-break: break-word;
+}
+
+.tml-reply-time {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--tsu-text-3);
+}
+
+.tml-reply-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--tsu-border);
+}
+
+.tml-reply-form input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--tsu-border);
+  background: var(--tsu-surface);
+  color: var(--tsu-text-1);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.tml-reply-form input:focus {
+  border-color: var(--tsu-primary);
+}
+
+.tml-reply-send {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-primary);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 660;
+  flex-shrink: 0;
+}
+
+.tml-reply-send:disabled {
+  opacity: 0.45;
 }
 
 .tml-comment {

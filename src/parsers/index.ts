@@ -26,7 +26,7 @@ export {
   parseSubjectPage,
   structureInfobox,
 } from './subjectParser'
-export { parseUserTimelinePage } from './timelineParser'
+export { parseTimelineStatusReplies, parseUserTimelinePage } from './timelineParser'
 export {
   BANGUMI_LIKE_REACTIONS,
   buildBangumiLikeHref,
