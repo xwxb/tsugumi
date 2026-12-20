@@ -307,25 +307,36 @@ function jumpToPostHashIfPresent() {
     window.removeEventListener('pointerdown', onUserScrollIntent)
   }
 
-  const alignTarget = (behavior: ScrollBehavior = 'auto') => {
+  const isElementComfortablyVisible = (el: HTMLElement): boolean => {
+    const scrollParent = findScrollableAncestor(el)
+    const rect = el.getBoundingClientRect()
+    if (scrollParent) {
+      const pr = scrollParent.getBoundingClientRect()
+      return rect.top >= pr.top + 32 && rect.top <= pr.top + scrollParent.clientHeight * 0.68
+    }
+    return rect.top >= 68 && rect.top <= window.innerHeight * 0.68
+  }
+
+  const alignTarget = (behavior: ScrollBehavior = 'smooth', onlyIfDrifted = false) => {
     if (userInteracted)
       return
     const el = resolveFloorElement(postId, parentFloor.id)
     if (!el)
       return
+    if (onlyIfDrifted && isElementComfortablyVisible(el))
+      return
     scrollElementToViewportReliably(el, behavior)
   }
 
-  // 初次跳转 + 应对原生 #post_ 锚点在 window.load 重置及图片异步加载导致的版面位移
+  // 平滑滚向目标回复；仅在 window.load 或异步图片把目标顶出可视区时再柔和补位
   nextTick(() => {
-    requestAnimationFrame(() => alignTarget('auto'))
-    for (const delay of [120, 380, 850]) {
-      postJumpTimers.push(setTimeout(() => alignTarget('auto'), delay))
+    requestAnimationFrame(() => alignTarget('smooth', false))
+    for (const delay of [420, 950]) {
+      postJumpTimers.push(setTimeout(() => alignTarget('smooth', true), delay))
     }
     if (document.readyState !== 'complete') {
       activeLoadListener = () => {
-        requestAnimationFrame(() => alignTarget('auto'))
-        postJumpTimers.push(setTimeout(() => alignTarget('auto'), 120))
+        requestAnimationFrame(() => alignTarget('smooth', true))
       }
       window.addEventListener('load', activeLoadListener, { once: true })
     }
@@ -334,7 +345,7 @@ function jumpToPostHashIfPresent() {
   postHighlightTimer = setTimeout(() => {
     if (highlightedFloorId.value === postId)
       highlightedFloorId.value = ''
-  }, 4500)
+  }, 2800)
 }
 
 onMounted(() => {
@@ -1118,8 +1129,22 @@ async function handleSubSubmit() {
 }
 
 .floor-card.is-highlighted {
-  border-color: var(--tsu-primary);
-  box-shadow: 0 0 0 2px var(--tsu-primary-soft);
+  animation: tsu-floor-anchor-wash 2.6s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+@keyframes tsu-floor-anchor-wash {
+  0% {
+    background: color-mix(in srgb, var(--tsu-primary) 13%, var(--tsu-surface));
+    border-color: color-mix(in srgb, var(--tsu-primary) 42%, var(--tsu-border));
+  }
+  35% {
+    background: color-mix(in srgb, var(--tsu-primary) 10%, var(--tsu-surface));
+    border-color: color-mix(in srgb, var(--tsu-primary) 34%, var(--tsu-border));
+  }
+  100% {
+    background: var(--tsu-surface);
+    border-color: var(--tsu-border);
+  }
 }
 
 .floor-main {
@@ -1315,10 +1340,20 @@ async function handleSubSubmit() {
 }
 
 .sub-reply-item.is-highlighted {
-  padding: 6px 8px;
-  margin: -6px -8px;
-  background: color-mix(in srgb, var(--tsu-primary-soft) 72%, transparent);
-  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--tsu-primary) 55%, transparent);
+  border-radius: 6px;
+  animation: tsu-sub-anchor-wash 2.6s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+@keyframes tsu-sub-anchor-wash {
+  0% {
+    background: color-mix(in srgb, var(--tsu-primary) 16%, transparent);
+  }
+  35% {
+    background: color-mix(in srgb, var(--tsu-primary) 12%, transparent);
+  }
+  100% {
+    background: transparent;
+  }
 }
 
 .sub-avatar-link img {
