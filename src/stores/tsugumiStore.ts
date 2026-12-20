@@ -1332,7 +1332,7 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
       return
     }
     rememberSessionUser(parseUserProfile(document))
-    const initPostM = (window.location.hash || '').match(/^#post_(\d+)$/)
+    const initPostM = (window.location.hash || '').match(/#post_(\d+)/)
     if (initPostM)
       pendingPostHash.value = initPostM[1]
     startNotifyPolling()
@@ -1346,7 +1346,7 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
       /^\/rakuen\/topic\/(?:group|subject|ep|crt|prsn)\/\d+/.test(window.location.pathname)
       && (route.view === 'mono' || route.view === 'topic')
     ) {
-      const bootPostM = (window.location.hash || '').match(/^#post_(\d+)$/)
+      const bootPostM = (window.location.hash || '').match(/#post_(\d+)/)
       if (bootPostM)
         pendingPostHash.value = bootPostM[1]
       const targetWithHash = `${route.fullUrl}${window.location.hash || ''}`
@@ -1571,6 +1571,10 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     if (matched.view === 'subject' && (parsedUrl.hash === '#comments' || parsedUrl.hash === '#tsu-subject-comments')) {
       pendingSubjectAnchor.value = 'comments'
     }
+    const earlyPostHashM = (parsedUrl.hash || '').match(/#post_(\d+)/)
+    if (earlyPostHashM) {
+      pendingPostHash.value = earlyPostHashM[1]
+    }
 
     if (isDevMock.value) {
       if (matched.view === 'home') {
@@ -1636,8 +1640,10 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
         }
       }
       if (pushHistory)
-        window.history.pushState({ tsugumi: true }, '', fullPath)
-      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
+        window.history.pushState({ tsugumi: true }, '', fullPathWithHash)
+      if (!pendingSubjectAnchor.value && !pendingPostHash.value) {
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
+      }
       return
     }
 
@@ -1875,7 +1881,7 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
         }
       }
 
-      const navHashM = fullPathWithHash.match(/#post_(\d+)$/)
+      const navHashM = fullPathWithHash.match(/#post_(\d+)/)
       if (navHashM) {
         pendingPostHash.value = navHashM[1]
       }

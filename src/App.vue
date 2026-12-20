@@ -50,7 +50,7 @@ function onPopState() {
     store.syncDocumentFlags()
     return
   }
-  store.hydrateFromLocation(`${window.location.pathname}${window.location.search}`, false)
+  store.hydrateFromLocation(`${window.location.pathname}${window.location.search}${window.location.hash || ''}`, false)
 }
 
 function onGlobalKeyDown(e: KeyboardEvent) {

@@ -56,6 +56,7 @@ const props = withDefaults(
 )
 
 const store = useTsugumiStore()
+const panelEl = ref<HTMLElement | null>(null)
 
 // 过滤、排序与楼层折叠状态
 const filterMode = ref<'all' | 'op'>('all')
@@ -205,10 +206,68 @@ function getSubSlice(floor: TopicCommentFloor): {
   }
 }
 
+let postJumpTimers: Array<ReturnType<typeof setTimeout>> = []
+let postHighlightTimer: ReturnType<typeof setTimeout> | null = null
+let activeLoadListener: (() => void) | null = null
+let activeUserScrollCleanup: (() => void) | null = null
+
+function clearPostJumpTasks() {
+  for (const t of postJumpTimers) clearTimeout(t)
+  postJumpTimers = []
+  if (activeLoadListener && typeof window !== 'undefined') {
+    window.removeEventListener('load', activeLoadListener)
+    activeLoadListener = null
+  }
+  if (activeUserScrollCleanup) {
+    activeUserScrollCleanup()
+    activeUserScrollCleanup = null
+  }
+}
+
+function findScrollableAncestor(el: HTMLElement): HTMLElement | null {
+  let cur = el.parentElement
+  while (cur) {
+    const style = window.getComputedStyle(cur)
+    const oy = style.overflowY
+    if ((oy === 'auto' || oy === 'scroll') && cur.scrollHeight > cur.clientHeight + 4) {
+      return cur
+    }
+    cur = cur.parentElement
+  }
+  return null
+}
+
+function scrollElementToViewportReliably(el: HTMLElement, behavior: ScrollBehavior = 'auto') {
+  const scrollParent = findScrollableAncestor(el)
+  if (scrollParent) {
+    const parentRect = scrollParent.getBoundingClientRect()
+    const elRect = el.getBoundingClientRect()
+    const targetTop = Math.max(
+      0,
+      scrollParent.scrollTop + (elRect.top - parentRect.top) - Math.min(180, scrollParent.clientHeight * 0.28),
+    )
+    scrollParent.scrollTo({ top: targetTop, behavior })
+    return
+  }
+  const rect = el.getBoundingClientRect()
+  const targetTop = Math.max(0, window.scrollY + rect.top - Math.min(180, window.innerHeight * 0.28))
+  window.scrollTo({ top: targetTop, behavior })
+}
+
+function resolveFloorElement(postId: string, parentFloorId: string): HTMLElement | null {
+  const localHit = panelEl.value?.querySelector<HTMLElement>(`#tsu-floor-${postId}`)
+    || panelEl.value?.querySelector<HTMLElement>(`#tsu-floor-${parentFloorId}`)
+  if (localHit)
+    return localHit
+  const rootNode = document.getElementById('tsugumi')?.shadowRoot || document
+  return rootNode.getElementById(`tsu-floor-${postId}`)
+    || rootNode.getElementById(`tsu-floor-${parentFloorId}`)
+}
+
 function jumpToPostHashIfPresent() {
   if (typeof window === 'undefined')
     return
-  const hashMatch = (window.location.hash || '').match(/^#post_(\d+)$/)
+  const hashMatch = (window.location.hash || '').match(/#?post_(\d+)/)
   const postId = store.pendingPostHash || (hashMatch ? hashMatch[1] : '')
   if (!postId)
     return
@@ -217,6 +276,13 @@ function jumpToPostHashIfPresent() {
   )
   if (!parentFloor)
     return
+
+  clearPostJumpTasks()
+  if (postHighlightTimer) {
+    clearTimeout(postHighlightTimer)
+    postHighlightTimer = null
+  }
+
   if (parentFloor.id !== postId) {
     expandedSubMap[parentFloor.id] = true
   }
@@ -226,18 +292,49 @@ function jumpToPostHashIfPresent() {
   if (store.pendingPostHash === postId) {
     store.pendingPostHash = ''
   }
+
+  let userInteracted = false
+  const onUserScrollIntent = () => {
+    userInteracted = true
+    clearPostJumpTasks()
+  }
+  window.addEventListener('wheel', onUserScrollIntent, { passive: true, once: true })
+  window.addEventListener('touchstart', onUserScrollIntent, { passive: true, once: true })
+  window.addEventListener('pointerdown', onUserScrollIntent, { passive: true, once: true })
+  activeUserScrollCleanup = () => {
+    window.removeEventListener('wheel', onUserScrollIntent)
+    window.removeEventListener('touchstart', onUserScrollIntent)
+    window.removeEventListener('pointerdown', onUserScrollIntent)
+  }
+
+  const alignTarget = (behavior: ScrollBehavior = 'auto') => {
+    if (userInteracted)
+      return
+    const el = resolveFloorElement(postId, parentFloor.id)
+    if (!el)
+      return
+    scrollElementToViewportReliably(el, behavior)
+  }
+
+  // 初次跳转 + 应对原生 #post_ 锚点在 window.load 重置及图片异步加载导致的版面位移
   nextTick(() => {
-    requestAnimationFrame(() => {
-      const rootNode = document.getElementById('tsugumi')?.shadowRoot || document
-      const el = rootNode.getElementById(`tsu-floor-${postId}`)
-        || rootNode.getElementById(`tsu-floor-${parentFloor.id}`)
-      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    })
+    requestAnimationFrame(() => alignTarget('auto'))
+    for (const delay of [120, 380, 850]) {
+      postJumpTimers.push(setTimeout(() => alignTarget('auto'), delay))
+    }
+    if (document.readyState !== 'complete') {
+      activeLoadListener = () => {
+        requestAnimationFrame(() => alignTarget('auto'))
+        postJumpTimers.push(setTimeout(() => alignTarget('auto'), 120))
+      }
+      window.addEventListener('load', activeLoadListener, { once: true })
+    }
   })
-  setTimeout(() => {
+
+  postHighlightTimer = setTimeout(() => {
     if (highlightedFloorId.value === postId)
       highlightedFloorId.value = ''
-  }, 3500)
+  }, 4500)
 }
 
 onMounted(() => {
@@ -246,14 +343,18 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  clearPostJumpTasks()
+  if (postHighlightTimer)
+    clearTimeout(postHighlightTimer)
   window.removeEventListener('hashchange', jumpToPostHashIfPresent)
 })
 
 watch(
-  () => [props.floors.length, props.pageUrl, store.pendingPostHash] as const,
+  () => [totalReplyCount.value, props.pageUrl, store.pendingPostHash] as const,
   () => {
     jumpToPostHashIfPresent()
   },
+  { flush: 'post' },
 )
 
 function smileAssetUrl(path: string): string {
@@ -439,7 +540,7 @@ async function handleSubSubmit() {
 </script>
 
 <template>
-  <div class="tsu-thread-panel">
+  <div ref="panelEl" class="tsu-thread-panel">
     <!-- 1. 楼层筛选、排序与检索工具栏 -->
     <div class="thread-toolbar">
       <div class="tt-left">

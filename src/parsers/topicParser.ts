@@ -493,10 +493,12 @@ export function parseCommentFloors(
     const replyMeta = parseSubReplyOnclick(replyBtn?.getAttribute('onclick'), userName, extractPlainQuote(msgEl))
 
     const subReplies: TopicSubReply[] = []
-    row.querySelectorAll<HTMLElement>('.topic_sub_reply > div[id^="post_"]').forEach((subEl, subIdx) => {
+    const seenSubIds = new Set<string>()
+    row.querySelectorAll<HTMLElement>('.topic_sub_reply div[id^="post_"]').forEach((subEl, subIdx) => {
       const subId = (subEl.getAttribute('id') || '').replace(/^post_/, '')
-      if (!subId)
+      if (!subId || seenSubIds.has(subId))
         return
+      seenSubIds.add(subId)
       const subFT = parseActionFloorAndTime(subEl)
       const subUserA = subEl.querySelector<HTMLAnchorElement>(
         '.inner strong a[href^="/user/"], .userInfo a[href^="/user/"], a.avatar[href^="/user/"]',
