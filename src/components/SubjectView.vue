@@ -317,7 +317,11 @@ const progressPercent = computed(() => {
   return Math.min(100, Math.round((watchedMainCount.value / total) * 100))
 })
 
+const isCollected = computed(() => Boolean(sub.value?.collection?.interest))
+
 const nextAirEpisode = computed<EpisodeItem | null>(() => {
+  if (!isCollected.value)
+    return null
   return mainEpisodes.value.find(e => e.status === 'air' || e.status === 'queue') || null
 })
 
@@ -978,12 +982,15 @@ const categoryBadgeLabel = computed(() => {
             </div>
 
             <div class="bar-right-cluster">
-              <div class="ep-progress-meter tsu-tabular">
+              <div v-if="isCollected" class="ep-progress-meter tsu-tabular">
                 <span>已{{ verb }} {{ watchedMainCount }} / {{ mainEpisodes.length }}</span>
                 <div class="meter-track">
                   <i :style="{ width: `${progressPercent}%` }" />
                 </div>
               </div>
+              <span v-else class="ep-total-count tsu-tabular">
+                共 {{ mainEpisodes.length }} 话
+              </span>
               <ChevronRight :size="15" class="chevron" :class="{ open: isSectionOpen('episodes') }" />
             </div>
           </div>
@@ -1007,7 +1014,7 @@ const categoryBadgeLabel = computed(() => {
                       'is-selected': selectedEp?.id === ep.id,
                     },
                   ]"
-                  :title="`点击进入 EP.${ep.code} 讨论 · 悬浮标记进度`"
+                  :title="isCollected ? `点击进入 EP.${ep.code} 讨论 · 悬浮标记进度` : `点击进入 EP.${ep.code} 讨论`"
                 >
                   <span>{{ ep.code }}</span>
                   <i v-if="ep.comments >= 80" class="ep-hot-dot" />
@@ -1035,7 +1042,7 @@ const categoryBadgeLabel = computed(() => {
                       </div>
                     </div>
 
-                    <div class="epi-actions">
+                    <div v-if="isCollected" class="epi-actions">
                       <button
                         type="button"
                         class="epi-btn primary"
@@ -2626,6 +2633,11 @@ const categoryBadgeLabel = computed(() => {
 }
 
 /* ==================== 3. 章节进度工作台 ==================== */
+.ep-total-count {
+  font-size: 12px;
+  color: var(--tsu-text-3);
+}
+
 .ep-progress-meter {
   display: inline-flex;
   align-items: center;
