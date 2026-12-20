@@ -10,6 +10,7 @@
  * 5. 适当折叠与防剧透：首屏直出核心信息告别单调手风琴条，仅对超长简介、次要配角、海量原画名单做渐进展开，同时完整兼容设置面板的展开/折叠/隐藏与静默模式。
  */
 import {
+  Bookmark,
   BookOpen,
   Check,
   ChevronDown,
@@ -18,11 +19,14 @@ import {
   EyeOff,
   Layers,
   Loader2,
+  Lock,
   MessageSquare,
+  Pencil,
   Pin,
   Play,
   Search,
   Star,
+  Trash2,
   Users,
   X,
 } from 'lucide-vue-next'
@@ -320,7 +324,7 @@ const progressPercent = computed(() => {
 const isCollected = computed(() => Boolean(sub.value?.collection?.interest))
 
 const nextAirEpisode = computed<EpisodeItem | null>(() => {
-  if (!isCollected.value)
+  if (sub.value?.collection?.interest !== '3')
     return null
   return mainEpisodes.value.find(e => e.status === 'air' || e.status === 'queue') || null
 })
@@ -398,31 +402,122 @@ async function triggerLoadMoreComments() {
   }
 }
 
-// 收藏编辑器
-function openCollectionEditor() {
+// 收藏编辑器（居中模态框 + 一键快捷收藏）
+const hoverRating = ref(0)
+const savingCollection = ref(false)
+const quickCollecting = ref<string>('')
+const confirmUncollect = ref(false)
+
+const RATING_LABELS: Record<number, string> = {
+  1: '不忍直视',
+  2: '很差',
+  3: '差',
+  4: '较差',
+  5: '不过不失',
+  6: '还行',
+  7: '推荐',
+  8: '力荐',
+  9: '神作',
+  10: '超神作',
+}
+
+const activeDisplayRating = computed(() => hoverRating.value || draftCollection.rating || 0)
+
+const quickInterestChoices = computed<Array<{ val: Exclude<InterestType, ''>, label: string }>>(() => [
+  { val: '1', label: `想${verb.value}` },
+  { val: '3', label: `在${verb.value}` },
+  { val: '2', label: `${verb.value}过` },
+])
+
+const suggestedTags = computed(() => {
+  return (sub.value?.tags || []).slice(0, 8).map(t => t.name)
+})
+
+function splitTags(raw: string): string[] {
+  return raw.trim().split(/\s+/).filter(Boolean)
+}
+
+function isTagSelected(tagName: string): boolean {
+  return splitTags(draftCollection.tags).includes(tagName)
+}
+
+function toggleTagInDraft(tagName: string) {
+  const list = splitTags(draftCollection.tags)
+  const idx = list.indexOf(tagName)
+  if (idx >= 0)
+    list.splice(idx, 1)
+  else
+    list.push(tagName)
+  draftCollection.tags = list.join(' ')
+}
+
+function openCollectionEditor(presetInterest?: Exclude<InterestType, ''>) {
   if (!sub.value)
     return
   const cur = sub.value.collection
-  draftCollection.interest = cur.interest || '3'
+  draftCollection.interest = presetInterest || cur.interest || '3'
   draftCollection.rating = cur.rating || 0
   draftCollection.tags = cur.tags || ''
   draftCollection.comment = cur.comment || ''
   draftCollection.privacy = cur.privacy || false
-  collectEditorOpen.value = !collectEditorOpen.value
+  hoverRating.value = 0
+  confirmUncollect.value = false
+  collectEditorOpen.value = true
+}
+
+function closeCollectionEditor() {
+  collectEditorOpen.value = false
+  confirmUncollect.value = false
+  hoverRating.value = 0
+}
+
+async function quickCollect(interest: Exclude<InterestType, ''>) {
+  if (!sub.value || quickCollecting.value)
+    return
+  quickCollecting.value = interest
+  try {
+    const cur = sub.value.collection
+    await store.saveCollection(sub.value.id, {
+      interest,
+      rating: cur.rating || 0,
+      tags: cur.tags || '',
+      comment: cur.comment || '',
+      privacy: cur.privacy || false,
+    })
+  }
+  finally {
+    quickCollecting.value = ''
+  }
 }
 
 async function submitCollection() {
-  if (!sub.value)
+  if (!sub.value || savingCollection.value)
     return
-  await store.saveCollection(sub.value.id, { ...draftCollection })
-  collectEditorOpen.value = false
+  savingCollection.value = true
+  try {
+    await store.saveCollection(sub.value.id, { ...draftCollection })
+    closeCollectionEditor()
+  }
+  finally {
+    savingCollection.value = false
+  }
 }
 
 async function handleUncollect() {
-  if (!sub.value)
+  if (!sub.value || savingCollection.value)
     return
-  await store.uncollectSubject(sub.value.id)
-  collectEditorOpen.value = false
+  if (!confirmUncollect.value) {
+    confirmUncollect.value = true
+    return
+  }
+  savingCollection.value = true
+  try {
+    await store.uncollectSubject(sub.value.id)
+    closeCollectionEditor()
+  }
+  finally {
+    savingCollection.value = false
+  }
 }
 
 // 制作人员过滤与渐进预览
@@ -534,142 +629,78 @@ const categoryBadgeLabel = computed(() => {
 
         <!-- 私人印记与追番操作台 -->
         <div class="rail-card my-console-card">
-          <button
-            v-if="nextAirEpisode"
-            type="button"
-            class="next-ep-cta tsu-pressable"
-            :title="`标记 EP.${nextAirEpisode.code} ${nextAirEpisode.titleCn || nextAirEpisode.titleJp} 已${verb}`"
-            @click="markNextFromHero"
-          >
-            <div class="cta-main tsu-tabular">
-              <Play :size="13" fill="currentColor" />
-              <span>{{ verb }}完 EP.{{ nextAirEpisode.code }}</span>
-            </div>
-            <small v-if="nextAirEpisode.titleCn || nextAirEpisode.titleJp" class="cta-ep-name">
-              {{ nextAirEpisode.titleCn || nextAirEpisode.titleJp }}
-            </small>
-          </button>
-
-          <div class="console-actions">
+          <!-- 未收藏态：主收藏按钮 + 三态一键直达 -->
+          <template v-if="!isCollected">
             <button
               type="button"
-              class="console-pill tsu-pressable"
-              :class="{ 'is-collected': Boolean(sub.collection.interest) }"
-              @click="openCollectionEditor"
+              class="collect-primary-cta tsu-pressable"
+              @click="openCollectionEditor()"
             >
-              <span>{{ interestLabels[sub.collection.interest] }}</span>
+              <Bookmark :size="14" />
+              <span>收藏这部作品</span>
             </button>
 
-            <button
-              type="button"
-              class="console-pill rating-pill tsu-pressable tsu-tabular"
-              title="编辑我的评分与私人短评"
-              @click="openCollectionEditor"
-            >
-              <Star :size="12" :fill="sub.collection.rating > 0 ? 'currentColor' : 'none'" />
-              <span>{{ sub.collection.rating > 0 ? `${sub.collection.rating} 分` : '打分' }}</span>
-            </button>
-
-            <button
-              type="button"
-              class="console-icon-btn tsu-pressable"
-              :class="{ 'is-active': store.isSubjectPinned(sub.id) }"
-              :title="store.isSubjectPinned(sub.id) ? '已钉入桌面条目速达夹（点击移出当前分组）' : '钉入桌面「条目速达夹」快捷分组'"
-              @click="store.togglePinSubject({ id: sub.id, title: sub.titleCn || sub.titleJp, cover: sub.cover, subtitle: sub.titleJp }, undefined, true)"
-            >
-              <Pin :size="14" />
-            </button>
-
-            <button
-              type="button"
-              class="console-icon-btn tsu-pressable"
-              :class="{ 'is-active': store.settings.zenMute }"
-              :title="store.settings.zenMute ? '已开启无剧透静默（点击恢复评分与吐槽）' : '一键开启无剧透静默模式'"
-              @click="store.settings.zenMute = !store.settings.zenMute"
-            >
-              <EyeOff v-if="store.settings.zenMute" :size="15" />
-              <Eye v-else :size="15" />
-            </button>
-          </div>
-
-          <!-- 内联收藏与短评编辑器 -->
-          <Transition name="drawer-pop">
-            <div v-if="collectEditorOpen" class="collect-popover">
-              <div class="cp-head">
-                <strong>我的收藏与短评</strong>
-                <button type="button" class="cp-close" @click="collectEditorOpen = false">
-                  <X :size="14" />
-                </button>
-              </div>
-
-              <div class="cp-status-row">
-                <button
-                  v-for="ch in interestChoices"
-                  :key="ch.val"
-                  type="button"
-                  class="cp-status-pill"
-                  :class="{ 'is-active': draftCollection.interest === ch.val }"
-                  @click="draftCollection.interest = ch.val"
-                >
-                  {{ ch.label }}
-                </button>
-              </div>
-
-              <div class="cp-stars-row">
-                <span class="cp-label">评分</span>
-                <div class="star-picker">
-                  <button
-                    v-for="n in 10"
-                    :key="n"
-                    type="button"
-                    class="star-dot tsu-tabular"
-                    :class="{ filled: n <= draftCollection.rating }"
-                    :title="`${n} 分`"
-                    @click="draftCollection.rating = draftCollection.rating === n ? 0 : n"
-                  >
-                    {{ n }}
-                  </button>
-                </div>
-              </div>
-
-              <input
-                v-model="draftCollection.tags"
-                name="tsugumi-collect-tags"
-                type="text"
-                class="cp-input"
-                placeholder="个人标签（空格分隔）"
+            <div class="quick-collect-strip">
+              <button
+                v-for="ch in quickInterestChoices"
+                :key="ch.val"
+                type="button"
+                class="qc-btn tsu-pressable"
+                :disabled="Boolean(quickCollecting)"
+                @click="quickCollect(ch.val)"
               >
-
-              <textarea
-                v-model="draftCollection.comment"
-                name="tsugumi-collect-comment"
-                class="cp-textarea"
-                placeholder="吐槽..."
-              />
-
-              <div class="cp-foot">
-                <button
-                  v-if="sub.collection.interest"
-                  type="button"
-                  class="cp-uncollect"
-                  @click="handleUncollect"
-                >
-                  取消收藏
-                </button>
-                <span v-else />
-                <button type="button" class="cp-save tsu-pressable" @click="submitCollection">
-                  保存
-                </button>
-              </div>
+                <Loader2 v-if="quickCollecting === ch.val" :size="12" class="spin" />
+                <span v-else>{{ ch.label }}</span>
+              </button>
             </div>
-          </Transition>
+          </template>
+
+          <!-- 已收藏态：一体化状态与评分卡（不再重复堆放想看+打分） -->
+          <template v-else>
+            <button
+              type="button"
+              class="collected-summary-btn tsu-pressable"
+              title="点击编辑收藏状态、评分与短评"
+              @click="openCollectionEditor()"
+            >
+              <div class="csb-left">
+                <span class="csb-status-dot" />
+                <strong>{{ interestLabels[sub.collection.interest] }}</strong>
+                <Lock v-if="sub.collection.privacy" :size="11" class="csb-lock" title="仅自己可见" />
+              </div>
+              <div class="csb-right tsu-tabular">
+                <span v-if="sub.collection.rating > 0" class="csb-score">
+                  <Star :size="12" fill="currentColor" />
+                  {{ sub.collection.rating }}
+                </span>
+                <span v-else class="csb-rate-hint">打分</span>
+                <Pencil :size="12" class="csb-edit-ico" />
+              </div>
+            </button>
+
+            <button
+              v-if="nextAirEpisode"
+              type="button"
+              class="next-ep-cta tsu-pressable"
+              :title="`标记 EP.${nextAirEpisode.code} ${nextAirEpisode.titleCn || nextAirEpisode.titleJp} 已${verb}`"
+              @click="markNextFromHero"
+            >
+              <div class="cta-main tsu-tabular">
+                <Play :size="13" fill="currentColor" />
+                <span>{{ verb }}完 EP.{{ nextAirEpisode.code }}</span>
+              </div>
+              <small v-if="nextAirEpisode.titleCn || nextAirEpisode.titleJp" class="cta-ep-name">
+                {{ nextAirEpisode.titleCn || nextAirEpisode.titleJp }}
+              </small>
+            </button>
+          </template>
 
           <!-- 我的手帐便签 -->
           <div
-            v-if="(sub.collection.comment || sub.collection.tags) && !collectEditorOpen"
+            v-if="sub.collection.comment || sub.collection.tags"
             class="personal-note"
             title="点击修改我的私人短评"
-            @click="openCollectionEditor"
+            @click="openCollectionEditor()"
           >
             <p v-if="sub.collection.comment">
               {{ sub.collection.comment }}
@@ -677,6 +708,32 @@ const categoryBadgeLabel = computed(() => {
             <div v-if="sub.collection.tags" class="my-tags">
               # {{ sub.collection.tags }}
             </div>
+          </div>
+
+          <!-- 辅助工具行：钉入桌面 + 防剧透 -->
+          <div class="console-util-row">
+            <button
+              type="button"
+              class="console-util-btn tsu-pressable"
+              :class="{ 'is-active': store.isSubjectPinned(sub.id) }"
+              :title="store.isSubjectPinned(sub.id) ? '已钉入桌面条目速达夹（点击移出）' : '钉入桌面条目速达夹'"
+              @click="store.togglePinSubject({ id: sub.id, title: sub.titleCn || sub.titleJp, cover: sub.cover, subtitle: sub.titleJp }, undefined, true)"
+            >
+              <Pin :size="13" />
+              <span>{{ store.isSubjectPinned(sub.id) ? '已钉入' : '钉入桌面' }}</span>
+            </button>
+
+            <button
+              type="button"
+              class="console-util-btn tsu-pressable"
+              :class="{ 'is-active': store.settings.zenMute }"
+              :title="store.settings.zenMute ? '已开启无剧透静默（点击恢复）' : '一键隐藏评分与吐槽'"
+              @click="store.settings.zenMute = !store.settings.zenMute"
+            >
+              <EyeOff v-if="store.settings.zenMute" :size="13" />
+              <Eye v-else :size="13" />
+              <span>{{ store.settings.zenMute ? '静默中' : '防剧透' }}</span>
+            </button>
           </div>
         </div>
 
@@ -1534,6 +1591,172 @@ const categoryBadgeLabel = computed(() => {
         </div>
       </div>
     </div>
+    <!-- 居中收藏与评分编辑模态框（评分居于视觉中心） -->
+    <Transition name="collect-modal-fade">
+      <div
+        v-if="collectEditorOpen"
+        class="collect-modal-backdrop"
+        @click.self="closeCollectionEditor"
+        @keydown.esc="closeCollectionEditor"
+      >
+        <div
+          class="collect-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="编辑收藏与评分"
+        >
+          <header class="cm-head">
+            <div class="cm-subject">
+              <img v-if="sub.cover" :src="sub.cover" :alt="sub.titleCn || sub.titleJp" class="cm-thumb">
+              <div class="cm-titles">
+                <strong>{{ sub.titleCn || sub.titleJp }}</strong>
+                <small v-if="sub.titleCn && sub.titleJp">{{ sub.titleJp }}</small>
+              </div>
+            </div>
+            <button type="button" class="cm-close" title="关闭" @click="closeCollectionEditor">
+              <X :size="16" />
+            </button>
+          </header>
+
+          <div class="cm-body">
+            <!-- 1. 五态分段器 -->
+            <div class="cm-field">
+              <div class="cm-status-grid">
+                <button
+                  v-for="ch in interestChoices"
+                  :key="ch.val"
+                  type="button"
+                  class="cm-status-btn"
+                  :class="{ 'is-active': draftCollection.interest === ch.val }"
+                  @click="draftCollection.interest = ch.val"
+                >
+                  {{ ch.label }}
+                </button>
+              </div>
+            </div>
+
+            <!-- 2. 视觉中心：居中大字评分与 10 星交互条 -->
+            <div class="cm-rating-hero">
+              <div class="cm-rating-display tsu-tabular">
+                <template v-if="activeDisplayRating > 0">
+                  <strong class="cm-score-num">{{ activeDisplayRating }}</strong>
+                  <span class="cm-score-tag">{{ RATING_LABELS[activeDisplayRating] }}</span>
+                  <button
+                    v-if="draftCollection.rating > 0"
+                    type="button"
+                    class="cm-clear-rating"
+                    @click="draftCollection.rating = 0; hoverRating = 0"
+                  >
+                    清除
+                  </button>
+                </template>
+                <span v-else class="cm-rating-empty">点选星星打分（可选）</span>
+              </div>
+
+              <div class="cm-stars-bar" @mouseleave="hoverRating = 0">
+                <button
+                  v-for="n in 10"
+                  :key="n"
+                  type="button"
+                  class="cm-star-btn"
+                  :class="{ 'is-lit': n <= activeDisplayRating }"
+                  :title="`${n} 分 · ${RATING_LABELS[n]}`"
+                  @mouseenter="hoverRating = n"
+                  @click="draftCollection.rating = draftCollection.rating === n ? 0 : n"
+                >
+                  <Star :size="22" :fill="n <= activeDisplayRating ? 'currentColor' : 'none'" :stroke-width="1.75" />
+                </button>
+              </div>
+            </div>
+
+            <!-- 3. 个人标签 + 社区高频标签一键点选 -->
+            <div class="cm-field">
+              <span class="cm-label">个人标签</span>
+              <input
+                v-model="draftCollection.tags"
+                name="tsugumi-collect-tags"
+                type="text"
+                class="cm-input"
+                placeholder="空格分隔，也可点选下方高频标签"
+              >
+              <div v-if="suggestedTags.length > 0" class="cm-tag-suggestions">
+                <button
+                  v-for="tg in suggestedTags"
+                  :key="tg"
+                  type="button"
+                  class="cm-tag-chip"
+                  :class="{ 'is-selected': isTagSelected(tg) }"
+                  @click="toggleTagInDraft(tg)"
+                >
+                  {{ tg }}
+                </button>
+              </div>
+            </div>
+
+            <!-- 4. 短评吐槽 -->
+            <div class="cm-field">
+              <div class="cm-label-row">
+                <span class="cm-label">简评吐槽</span>
+                <span
+                  class="cm-char-count tsu-tabular"
+                  :class="{ 'is-over': draftCollection.comment.length > 380 }"
+                >
+                  {{ draftCollection.comment.length }} / 380
+                </span>
+              </div>
+              <textarea
+                v-model="draftCollection.comment"
+                name="tsugumi-collect-comment"
+                rows="3"
+                maxlength="380"
+                class="cm-textarea"
+                placeholder="写下你的简评或印象（Ctrl / ⌘ + Enter 保存）..."
+                @keydown.meta.enter.prevent="submitCollection"
+                @keydown.ctrl.enter.prevent="submitCollection"
+              />
+            </div>
+          </div>
+
+          <footer class="cm-foot">
+            <div class="cm-foot-left">
+              <label class="cm-privacy-toggle">
+                <input v-model="draftCollection.privacy" type="checkbox">
+                <Lock :size="12" />
+                <span>仅自己可见</span>
+              </label>
+
+              <button
+                v-if="isCollected"
+                type="button"
+                class="cm-uncollect-btn"
+                :class="{ 'is-confirm': confirmUncollect }"
+                :disabled="savingCollection"
+                @click="handleUncollect"
+              >
+                <Trash2 :size="12" />
+                <span>{{ confirmUncollect ? '确认取消收藏？' : '取消收藏' }}</span>
+              </button>
+            </div>
+
+            <div class="cm-foot-right">
+              <button type="button" class="cm-cancel-btn" @click="closeCollectionEditor">
+                取消
+              </button>
+              <button
+                type="button"
+                class="cm-save-btn tsu-pressable"
+                :disabled="savingCollection"
+                @click="submitCollection"
+              >
+                <Loader2 v-if="savingCollection" :size="13" class="spin" />
+                <Check v-else :size="13" />
+                <span>保存收藏</span>
+              </button>
+            </div>
+          </footer>
+        </div>
+      </div>
+    </Transition>
   </section>
 
   <section v-else class="subject-loading">
@@ -1625,6 +1848,7 @@ const categoryBadgeLabel = computed(() => {
 .poster-frame {
   position: relative;
   width: 100%;
+  flex-shrink: 0;
   aspect-ratio: 2 / 2.82;
   border-radius: var(--radius-xl);
   overflow: hidden;
@@ -1773,112 +1997,508 @@ const categoryBadgeLabel = computed(() => {
   color: var(--md-on-primary);
 }
 
-/* 收藏编辑弹层 */
-.collect-popover {
-  padding-top: 8px;
-  border-top: 1px solid var(--md-outline);
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-
-.cp-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-}
-
-.cp-close {
-  color: var(--md-on-surface-variant);
-}
-
-.cp-status-row {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-
-.cp-status-pill {
-  padding: 4px 9px;
-  border-radius: var(--radius-pill);
-  background: var(--md-surface-low);
-  font-size: 11.5px;
-  color: var(--md-on-surface-variant);
-}
-
-.cp-status-pill.is-active {
+/* 重构后的收藏操作台按钮与状态卡 */
+.collect-primary-cta {
+  width: 100%;
+  height: 38px;
+  border-radius: var(--radius-md);
   background: var(--md-primary);
   color: var(--md-on-primary);
-  font-weight: 660;
-}
-
-.cp-stars-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-}
-
-.cp-label {
-  font-size: 11.5px;
-  color: var(--md-on-surface-variant);
-}
-
-.star-picker {
-  display: flex;
-  gap: 2px;
-}
-
-.star-dot {
-  width: 20px;
-  height: 21px;
-  border-radius: 4px;
-  background: var(--md-surface-low);
-  font-size: 10.5px;
-  color: var(--md-on-surface-variant);
-}
-
-.star-dot.filled {
-  background: var(--md-secondary-container);
-  color: var(--md-on-secondary);
+  font-size: 13px;
   font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--md-primary) 55%, transparent);
 }
 
-.cp-input,
-.cp-textarea {
-  width: 100%;
-  padding: 6px 9px;
+.collect-primary-cta:hover {
+  filter: brightness(1.06);
+}
+
+.quick-collect-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.qc-btn {
+  height: 30px;
   border-radius: var(--radius-sm);
   background: var(--md-surface-low);
   border: 1px solid var(--md-outline);
   font-size: 12px;
-  color: var(--md-on-surface);
+  font-weight: 620;
+  color: var(--md-on-surface-variant);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.cp-textarea {
-  min-height: 60px;
-  resize: vertical;
+.qc-btn:hover:not(:disabled) {
+  border-color: var(--md-primary);
+  color: var(--md-primary);
+  background: color-mix(in srgb, var(--md-primary) 8%, var(--md-surface-low));
 }
 
-.cp-foot {
+.collected-summary-btn {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary);
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
 }
 
-.cp-uncollect {
-  font-size: 11.5px;
-  color: var(--md-on-surface-variant);
+.collected-summary-btn:hover {
+  filter: brightness(0.97);
 }
 
-.cp-save {
-  padding: 5px 14px;
-  border-radius: var(--radius-pill);
+.csb-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+
+.csb-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
   background: var(--md-primary);
-  color: var(--md-on-primary);
+}
+
+.csb-lock {
+  opacity: 0.7;
+}
+
+.csb-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.csb-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #d97706;
+}
+
+.csb-rate-hint {
+  font-size: 11.5px;
+  font-weight: 560;
+  opacity: 0.72;
+}
+
+.csb-edit-ico {
+  opacity: 0.58;
+}
+
+.console-util-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.console-util-btn {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  background: var(--md-surface-low);
+  color: var(--md-on-surface-variant);
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.console-util-btn:hover {
+  background: var(--md-surface-high);
+  color: var(--md-on-surface);
+}
+
+.console-util-btn.is-active {
+  background: color-mix(in srgb, var(--md-primary) 16%, var(--md-surface-low));
+  color: var(--md-primary);
+}
+
+/* 居中收藏与评分编辑模态框 */
+.collect-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  background: rgba(12, 16, 12, 0.46);
+  backdrop-filter: blur(5px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.collect-modal {
+  width: min(520px, 100%);
+  max-height: calc(100vh - 40px);
+  border-radius: 16px;
+  background: var(--tsu-surface);
+  border: 1px solid var(--tsu-border);
+  box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.34);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cm-head {
+  padding: 15px 18px 13px;
+  border-bottom: 1px solid var(--tsu-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cm-subject {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cm-thumb {
+  width: 36px;
+  height: 48px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.cm-titles {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cm-titles strong {
+  font-size: 14.5px;
+  font-weight: 760;
+  color: var(--tsu-text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cm-titles small {
+  font-size: 11.5px;
+  color: var(--tsu-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cm-close {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  color: var(--tsu-text-3);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.cm-close:hover {
+  background: var(--tsu-surface-subtle);
+  color: var(--tsu-text-1);
+}
+
+.cm-body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  overflow-y: auto;
+}
+
+.cm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cm-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cm-label {
   font-size: 12px;
+  font-weight: 700;
+  color: var(--tsu-text-2);
+}
+
+.cm-status-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--tsu-surface-subtle);
+}
+
+.cm-status-btn {
+  height: 34px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 640;
+  color: var(--tsu-text-2);
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.cm-status-btn:hover {
+  color: var(--tsu-text-1);
+}
+
+.cm-status-btn.is-active {
+  background: var(--tsu-primary);
+  color: #fff;
+  box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--tsu-primary) 55%, transparent);
+}
+
+/* 居中评分视觉焦点区 */
+.cm-rating-hero {
+  padding: 14px 12px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tsu-surface-subtle) 78%, transparent);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.cm-rating-display {
+  min-height: 28px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.cm-score-num {
+  font-size: 24px;
+  font-weight: 840;
+  line-height: 1;
+  color: #d97706;
+}
+
+.cm-score-tag {
+  font-size: 13px;
+  font-weight: 680;
+  color: var(--tsu-text-1);
+}
+
+.cm-rating-empty {
+  font-size: 12.5px;
+  color: var(--tsu-text-3);
+}
+
+.cm-clear-rating {
+  margin-left: 4px;
+  font-size: 11.5px;
+  color: var(--tsu-text-3);
+  text-decoration: underline;
+}
+
+.cm-clear-rating:hover {
+  color: var(--tsu-text-1);
+}
+
+.cm-stars-bar {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.cm-star-btn {
+  height: 36px;
+  border-radius: 6px;
+  color: color-mix(in srgb, var(--tsu-text-3) 50%, transparent);
+  display: grid;
+  place-items: center;
+  transition: transform 0.12s ease, color 0.12s ease;
+}
+
+.cm-star-btn:hover {
+  transform: scale(1.16);
+}
+
+.cm-star-btn.is-lit {
+  color: #f59e0b;
+}
+
+.cm-input,
+.cm-textarea {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: var(--tsu-bg);
+  border: 1px solid var(--tsu-border);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--tsu-text-1);
+  outline: none;
+}
+
+.cm-input:focus,
+.cm-textarea:focus {
+  border-color: var(--tsu-primary);
+}
+
+.cm-textarea {
+  resize: vertical;
+  min-height: 76px;
+}
+
+.cm-tag-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cm-tag-chip {
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-surface-subtle);
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  color: var(--tsu-text-2);
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.cm-tag-chip:hover {
+  color: var(--tsu-primary-ink);
+  border-color: color-mix(in srgb, var(--tsu-primary) 40%, transparent);
+}
+
+.cm-tag-chip.is-selected {
+  background: var(--tsu-primary-soft);
+  border-color: var(--tsu-primary);
+  color: var(--tsu-primary-ink);
   font-weight: 660;
+}
+
+.cm-char-count {
+  font-size: 11.5px;
+  color: var(--tsu-text-3);
+}
+
+.cm-char-count.is-over {
+  color: #dc2626;
+}
+
+.cm-foot {
+  padding: 12px 18px;
+  border-top: 1px solid var(--tsu-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.cm-foot-left,
+.cm-foot-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cm-privacy-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--tsu-text-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.cm-privacy-toggle input {
+  accent-color: var(--tsu-primary);
+}
+
+.cm-uncollect-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--tsu-text-3);
+}
+
+.cm-uncollect-btn:hover,
+.cm-uncollect-btn.is-confirm {
+  color: #dc2626;
+  font-weight: 660;
+}
+
+.cm-cancel-btn {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+  color: var(--tsu-text-2);
+}
+
+.cm-cancel-btn:hover {
+  background: var(--tsu-surface-subtle);
+  color: var(--tsu-text-1);
+}
+
+.cm-save-btn {
+  height: 34px;
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-primary);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cm-save-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.collect-modal-fade-enter-active,
+.collect-modal-fade-leave-active {
+  transition: opacity 0.18s ease;
+}
+
+.collect-modal-fade-enter-active .collect-modal,
+.collect-modal-fade-leave-active .collect-modal {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+}
+
+.collect-modal-fade-enter-from,
+.collect-modal-fade-leave-to {
+  opacity: 0;
+}
+
+.collect-modal-fade-enter-from .collect-modal,
+.collect-modal-fade-leave-to .collect-modal {
+  transform: translateY(10px) scale(0.98);
+  opacity: 0;
 }
 
 .personal-note {
@@ -2845,8 +3465,8 @@ const categoryBadgeLabel = computed(() => {
 /* ==================== 4. 非对称双轨深潜舞台 ==================== */
 .deep-dive-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.18fr) minmax(300px, 0.92fr);
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
   align-items: start;
 }
 
@@ -2871,8 +3491,14 @@ const categoryBadgeLabel = computed(() => {
 /* 角色与声优画廊 */
 .cast-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 9px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 960px) {
+  .cast-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 600px) {
