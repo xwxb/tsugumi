@@ -339,6 +339,9 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
   const devMonoPortalResolver = ref<((url: string) => MonoPortalPageData) | null>(null)
   const devRakuenResolver = ref<((url: string) => RakuenPageData) | null>(null)
   const useNativeUI = ref(localStorage.getItem(DISABLED_STORAGE_KEY) === '1')
+  const initialDocumentPath = typeof window !== 'undefined'
+    ? `${window.location.pathname}${window.location.search}`
+    : ''
   const isDark = ref(resolveInitialDark())
 
   const currentView = ref<'home' | 'subject' | 'channel' | 'monoPortal' | 'rakuen' | 'browser' | 'user' | 'mono' | 'topic'>('home')
@@ -721,14 +724,21 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
 
   function setUseNativeUI(val: boolean) {
     useNativeUI.value = val
-    if (val)
+    if (val) {
       localStorage.setItem(DISABLED_STORAGE_KEY, '1')
-    else
-      localStorage.removeItem(DISABLED_STORAGE_KEY)
-    syncDocumentFlags()
-    if (!val) {
-      hydrateFromLocation(`${window.location.pathname}${window.location.search}${window.location.hash || ''}`, false)
+      if (!isDevMock.value && typeof window !== 'undefined') {
+        const currentPath = `${window.location.pathname}${window.location.search}`
+        if (currentPath !== initialDocumentPath) {
+          window.location.reload()
+          return
+        }
+      }
+      syncDocumentFlags()
+      return
     }
+    localStorage.removeItem(DISABLED_STORAGE_KEY)
+    syncDocumentFlags()
+    hydrateFromLocation(`${window.location.pathname}${window.location.search}${window.location.hash || ''}`, false)
   }
 
   function pushToast(text: string, kind: ToastMessage['kind'] = 'info') {
