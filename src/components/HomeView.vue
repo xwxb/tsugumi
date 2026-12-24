@@ -21,6 +21,9 @@ import {
   LayoutDashboard,
   LayoutGrid,
   MessageSquare,
+  MonitorPlay,
+  Pause,
+  Play,
   Plus,
   RotateCcw,
   Rows3,
@@ -97,6 +100,109 @@ const canScrollRight = ref(false)
 const shelfCurrentPage = ref(1)
 const shelfTotalPages = ref(1)
 let shelfResizeObserver: ResizeObserver | null = null
+
+// 视图 C：「待机轮播」在看舞台状态与定时调度
+const CAROUSEL_INTERVAL_MS = 7000
+const carouselIndex = ref(0)
+const carouselPaused = ref(false)
+const carouselHovered = ref(false)
+const carouselProgressKey = ref(0)
+let carouselTimer: ReturnType<typeof setInterval> | null = null
+
+const activeCarouselItem = computed<WatchingSubject | null>(() => {
+  const list = filteredWatching.value
+  if (list.length === 0)
+    return null
+  const idx = ((carouselIndex.value % list.length) + list.length) % list.length
+  return list[idx] || list[0]
+})
+
+const carouselQueueItems = computed<Array<{ item: WatchingSubject, index: number }>>(() => {
+  const list = filteredWatching.value
+  if (list.length <= 1)
+    return []
+  const baseIdx = ((carouselIndex.value % list.length) + list.length) % list.length
+  const count = Math.min(3, list.length - 1)
+  const out: Array<{ item: WatchingSubject, index: number }> = []
+  for (let offset = 1; offset <= count; offset++) {
+    const idx = (baseIdx + offset) % list.length
+    out.push({ item: list[idx], index: idx })
+  }
+  return out
+})
+
+const isCarouselTicking = computed(() => {
+  return (
+    store.settings.watchingLayout === 'carousel'
+    && filteredWatching.value.length > 1
+    && !carouselPaused.value
+    && !carouselHovered.value
+  )
+})
+
+function stopCarouselTimer() {
+  if (carouselTimer) {
+    clearInterval(carouselTimer)
+    carouselTimer = null
+  }
+}
+
+function restartCarouselTimer() {
+  stopCarouselTimer()
+  carouselProgressKey.value++
+  if (!isCarouselTicking.value)
+    return
+  carouselTimer = setInterval(() => {
+    const len = filteredWatching.value.length
+    if (len <= 1)
+      return
+    carouselIndex.value = (carouselIndex.value + 1) % len
+    carouselProgressKey.value++
+  }, CAROUSEL_INTERVAL_MS)
+}
+
+function stepCarousel(delta: number) {
+  const len = filteredWatching.value.length
+  if (len <= 1)
+    return
+  carouselIndex.value = (carouselIndex.value + delta + len) % len
+  restartCarouselTimer()
+}
+
+function selectCarouselIndex(idx: number) {
+  const len = filteredWatching.value.length
+  if (len === 0)
+    return
+  carouselIndex.value = ((idx % len) + len) % len
+  restartCarouselTimer()
+}
+
+function pickRandomCarouselSlide() {
+  const len = filteredWatching.value.length
+  if (len <= 1)
+    return
+  let nextIdx = carouselIndex.value
+  for (let tries = 0; tries < 6 && nextIdx === carouselIndex.value; tries++) {
+    nextIdx = Math.floor(Math.random() * len)
+  }
+  selectCarouselIndex(nextIdx)
+}
+
+watch(
+  [() => store.settings.watchingLayout, () => filteredWatching.value.length, carouselPaused, carouselHovered],
+  ([layout, len]) => {
+    if (len > 0 && carouselIndex.value >= len) {
+      carouselIndex.value = 0
+    }
+    if (layout === 'carousel' && isCarouselTicking.value) {
+      restartCarouselTimer()
+    }
+    else {
+      stopCarouselTimer()
+    }
+  },
+  { immediate: true },
+)
 
 const watchingList = computed(() => store.homeData?.watching || [])
 
@@ -350,6 +456,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  stopCarouselTimer()
   shelfResizeObserver?.disconnect()
 })
 
@@ -484,7 +591,7 @@ function onSearchEnter() {
 
           <!-- 海报/紧凑统一顶栏翻页器（超出单屏时自动显现，支持滚轮在胶囊上快速翻页） -->
           <div
-            v-if="watchingList.length > 0 && filteredWatching.length > 0 && (canScrollLeft || canScrollRight)"
+            v-if="store.settings.watchingLayout !== 'carousel' && watchingList.length > 0 && filteredWatching.length > 0 && (canScrollLeft || canScrollRight)"
             class="shelf-nav-group tsu-tabular"
             title="点击或在此滚动滚轮翻页"
             @wheel.prevent="onPagerWheel"
@@ -531,6 +638,16 @@ function onSearchEnter() {
               <Rows3 :size="14" />
               <span>紧凑</span>
             </button>
+            <button
+              type="button"
+              class="lay-btn"
+              :class="{ 'is-active': store.settings.watchingLayout === 'carousel' }"
+              title="待机轮播剧场（自动缓动轮换在看作品）"
+              @click="store.settings.watchingLayout = 'carousel'"
+            >
+              <MonitorPlay :size="14" />
+              <span>轮播</span>
+            </button>
           </div>
 
           <button
@@ -551,6 +668,183 @@ function onSearchEnter() {
       <template v-if="watchingList.length > 0">
         <div v-if="filteredWatching.length === 0" class="empty-filter-box">
           没有匹配「{{ quickFilter }}」的在看条目
+        </div>
+
+        <!-- 视图 C：待机轮播剧场（恒定高度 + 动态封面氛围光 + 缓动轮换 + 队列预告） -->
+        <div
+          v-else-if="store.settings.watchingLayout === 'carousel' && activeCarouselItem"
+          class="standby-carousel"
+          :class="{ 'is-paused': !isCarouselTicking }"
+          @mouseenter="carouselHovered = true"
+          @mouseleave="carouselHovered = false"
+        >
+          <!-- 动态模糊氛围底图 -->
+          <Transition name="sc-bg-fade">
+            <img
+              v-if="activeCarouselItem.cover"
+              :key="`bg_${activeCarouselItem.id}`"
+              :src="activeCarouselItem.cover"
+              alt=""
+              class="sc-ambient-bg"
+              aria-hidden="true"
+            >
+          </Transition>
+          <div class="sc-scrim" aria-hidden="true" />
+
+          <div class="sc-body">
+            <!-- 左侧主聚焦作品 -->
+            <Transition name="sc-slide" mode="out-in">
+              <div :key="activeCarouselItem.id" class="sc-hero">
+                <div
+                  class="sc-poster-wrap tsu-pressable"
+                  @click="store.navigateTo(`/subject/${activeCarouselItem.id}`)"
+                >
+                  <img
+                    :src="activeCarouselItem.cover"
+                    :alt="activeCarouselItem.title"
+                    class="sc-poster-img"
+                  >
+                </div>
+
+                <div class="sc-info">
+                  <div class="sc-eyebrow">
+                    <span class="sc-standby-pill">
+                      <i class="sc-live-dot" />
+                      <span>{{ carouselPaused ? '已暂停' : (carouselHovered ? '悬停驻留' : '待机轮播') }}</span>
+                    </span>
+                    <span v-if="CATEGORY_TINY_LABEL[activeCarouselItem.type]" class="sc-cat-tag">
+                      {{ CATEGORY_TINY_LABEL[activeCarouselItem.type] }}
+                    </span>
+                    <span class="sc-counter tsu-tabular">
+                      {{ (carouselIndex % filteredWatching.length) + 1 }} / {{ filteredWatching.length }}
+                    </span>
+                  </div>
+
+                  <h3
+                    class="sc-title"
+                    @click="store.navigateTo(`/subject/${activeCarouselItem.id}`)"
+                  >
+                    {{ activeCarouselItem.title }}
+                  </h3>
+                  <p
+                    v-if="activeCarouselItem.titleJp && activeCarouselItem.titleJp !== activeCarouselItem.title"
+                    class="sc-subtitle"
+                  >
+                    {{ activeCarouselItem.titleJp }}
+                  </p>
+
+                  <div class="sc-progress-block">
+                    <div class="sc-progress-meta tsu-tabular">
+                      <span>已看 {{ activeCarouselItem.watchedCount }} / {{ activeCarouselItem.totalCount ?? '??' }}</span>
+                      <span v-if="activeCarouselItem.nextEp" class="sc-next-ep-label">
+                        下一话 EP.{{ activeCarouselItem.nextEp.code }}{{ activeCarouselItem.nextEp.title ? ` · ${activeCarouselItem.nextEp.title}` : '' }}
+                      </span>
+                    </div>
+                    <div class="sc-progress-track">
+                      <i :style="{ width: `${progressPercent(activeCarouselItem)}%` }" />
+                    </div>
+                  </div>
+
+                  <div class="sc-cta-row">
+                    <button
+                      v-if="activeCarouselItem.nextEp || (activeCarouselItem.type === 'book' && activeCarouselItem.episodes.length === 0)"
+                      type="button"
+                      class="sc-primary-cta tsu-pressable tsu-tabular"
+                      @click.stop="store.checkInNextEpisode(activeCarouselItem)"
+                    >
+                      <Check :size="13" :stroke-width="2.6" />
+                      <span>{{ activeCarouselItem.nextEp ? `看完 EP.${activeCarouselItem.nextEp.code}` : '进度 +1' }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="sc-ghost-cta tsu-pressable"
+                      @click.stop="openLatestEpisodeOrComments(activeCarouselItem)"
+                    >
+                      <MessageSquare :size="13" />
+                      <span>{{ activeCarouselItem.nextEp ? `EP.${activeCarouselItem.nextEp.code} 讨论` : '讨论' }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="sc-ghost-cta tsu-pressable"
+                      @click.stop="store.navigateTo(`/subject/${activeCarouselItem.id}`)"
+                    >
+                      <span>进入条目</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </Transition>
+
+            <!-- 右侧队列预告与播控 -->
+            <aside v-if="filteredWatching.length > 1" class="sc-queue-rail">
+              <div class="sc-queue-head">
+                <span class="sc-queue-label">接下来轮播</span>
+                <div class="sc-ctrl-group">
+                  <button
+                    type="button"
+                    class="sc-ctrl-btn tsu-pressable"
+                    title="上一部"
+                    @click="stepCarousel(-1)"
+                  >
+                    <ChevronLeft :size="13" />
+                  </button>
+                  <button
+                    type="button"
+                    class="sc-ctrl-btn tsu-pressable"
+                    :title="carouselPaused ? '继续自动轮播' : '暂停自动轮播'"
+                    @click="carouselPaused = !carouselPaused"
+                  >
+                    <Play v-if="carouselPaused" :size="12" />
+                    <Pause v-else :size="12" />
+                  </button>
+                  <button
+                    type="button"
+                    class="sc-ctrl-btn tsu-pressable"
+                    title="下一部"
+                    @click="stepCarousel(1)"
+                  >
+                    <ChevronRight :size="13" />
+                  </button>
+                  <button
+                    type="button"
+                    class="sc-ctrl-btn tsu-pressable"
+                    title="随机切一部"
+                    @click="pickRandomCarouselSlide"
+                  >
+                    <Dices :size="12" />
+                  </button>
+                </div>
+              </div>
+
+              <div class="sc-queue-list">
+                <button
+                  v-for="q in carouselQueueItems"
+                  :key="q.item.id"
+                  type="button"
+                  class="sc-queue-item tsu-pressable"
+                  @click="selectCarouselIndex(q.index)"
+                >
+                  <img :src="q.item.cover" :alt="q.item.title" loading="lazy">
+                  <div class="sc-q-meta">
+                    <span class="sc-q-title">{{ q.item.title }}</span>
+                    <span class="sc-q-sub tsu-tabular">
+                      {{ q.item.watchedCount }}/{{ q.item.totalCount ?? '??' }}
+                      <template v-if="q.item.nextEp"> · EP.{{ q.item.nextEp.code }}</template>
+                    </span>
+                  </div>
+                </button>
+              </div>
+            </aside>
+          </div>
+
+          <!-- 底部丝滑倒计时细条 -->
+          <div v-if="filteredWatching.length > 1" class="sc-timer-track" aria-hidden="true">
+            <div
+              :key="carouselProgressKey"
+              class="sc-timer-fill"
+              :class="{ 'is-running': isCarouselTicking }"
+            />
+          </div>
         </div>
 
         <!-- 视图 A：单行不换行立式海报画廊 -->
@@ -2107,4 +2401,446 @@ function onSearchEnter() {
   color: var(--tsu-primary-ink);
   background: var(--tsu-primary-soft);
 }
+
+/* ===================================================================== */
+/* 视图 C：待机轮播剧场 (Standby Ambient Carousel)                        */
+/* ===================================================================== */
+.standby-carousel {
+  position: relative;
+  height: var(--watching-stage-h);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--tsu-border);
+  background: var(--tsu-surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.sc-ambient-bg {
+  position: absolute;
+  inset: -24px;
+  width: calc(100% + 48px);
+  height: calc(100% + 48px);
+  object-fit: cover;
+  filter: blur(44px) saturate(1.45);
+  opacity: 0.28;
+  transform-origin: center;
+  animation: sc-ambient-drift 14s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+.standby-carousel.is-paused .sc-ambient-bg {
+  animation-play-state: paused;
+}
+
+@keyframes sc-ambient-drift {
+  0% {
+    transform: scale(1.06) translate3d(-1.5%, -1%, 0);
+  }
+  100% {
+    transform: scale(1.16) translate3d(1.5%, 1.2%, 0);
+  }
+}
+
+.sc-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--tsu-surface) 78%, transparent) 0%,
+    color-mix(in srgb, var(--tsu-surface) 88%, transparent) 55%,
+    color-mix(in srgb, var(--tsu-surface) 95%, transparent) 100%
+  );
+  pointer-events: none;
+}
+
+.sc-body {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 248px;
+  gap: 20px;
+  padding: 20px 22px 18px;
+  align-items: center;
+}
+
+.sc-hero {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-width: 0;
+}
+
+.sc-poster-wrap {
+  height: 214px;
+  aspect-ratio: 2 / 2.82;
+  flex-shrink: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--tsu-border) 80%, transparent);
+  box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.36);
+  cursor: pointer;
+}
+
+.sc-poster-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.sc-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sc-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--tsu-text-3);
+}
+
+.sc-standby-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-primary-soft);
+  color: var(--tsu-primary-ink);
+  font-weight: 660;
+  font-size: 11px;
+}
+
+.sc-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tsu-primary);
+  animation: sc-dot-breathe 2.2s ease-in-out infinite;
+}
+
+.standby-carousel.is-paused .sc-live-dot {
+  animation: none;
+  opacity: 0.45;
+}
+
+@keyframes sc-dot-breathe {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.88);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+.sc-cat-tag {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-surface-subtle);
+  color: var(--tsu-text-2);
+  font-size: 11px;
+}
+
+.sc-counter {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--tsu-text-3);
+}
+
+.sc-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 760;
+  line-height: 1.28;
+  color: var(--tsu-text-1);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.sc-title:hover {
+  color: var(--tsu-primary-ink);
+}
+
+.sc-subtitle {
+  margin: -3px 0 0;
+  font-size: 12.5px;
+  color: var(--tsu-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sc-progress-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.sc-progress-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--tsu-text-2);
+}
+
+.sc-next-ep-label {
+  color: var(--tsu-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sc-progress-track {
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tsu-text-3) 18%, transparent);
+  overflow: hidden;
+}
+
+.sc-progress-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--tsu-primary);
+  transition: width 0.35s var(--ease-out);
+}
+
+.sc-cta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.sc-primary-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-primary);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 660;
+}
+
+.sc-ghost-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--tsu-border);
+  background: color-mix(in srgb, var(--tsu-surface) 80%, transparent);
+  color: var(--tsu-text-2);
+  font-size: 12px;
+  font-weight: 580;
+}
+
+.sc-ghost-cta:hover {
+  color: var(--tsu-primary-ink);
+  border-color: var(--tsu-primary);
+  background: var(--tsu-primary-soft);
+}
+
+/* 右侧队列预告轨 */
+.sc-queue-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 16px;
+  border-left: 1px solid color-mix(in srgb, var(--tsu-border) 75%, transparent);
+  min-width: 0;
+}
+
+.sc-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sc-queue-label {
+  font-size: 11.5px;
+  font-weight: 680;
+  color: var(--tsu-text-3);
+}
+
+.sc-ctrl-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.sc-ctrl-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--tsu-border);
+  background: color-mix(in srgb, var(--tsu-surface) 85%, transparent);
+  color: var(--tsu-text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sc-ctrl-btn:hover {
+  color: var(--tsu-primary-ink);
+  border-color: var(--tsu-primary);
+  background: var(--tsu-primary-soft);
+}
+
+.sc-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sc-queue-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 7px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--tsu-surface-subtle) 75%, transparent);
+  border: 1px solid transparent;
+  text-align: left;
+  min-width: 0;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.sc-queue-item:hover {
+  background: var(--tsu-surface);
+  border-color: var(--tsu-border);
+}
+
+.sc-queue-item img {
+  width: 30px;
+  height: 42px;
+  border-radius: 5px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.sc-q-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sc-q-title {
+  font-size: 12px;
+  font-weight: 640;
+  color: var(--tsu-text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sc-q-sub {
+  font-size: 11px;
+  color: var(--tsu-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 底部倒计时细条 */
+.sc-timer-track {
+  position: relative;
+  z-index: 2;
+  height: 2.5px;
+  background: color-mix(in srgb, var(--tsu-border) 50%, transparent);
+  overflow: hidden;
+}
+
+.sc-timer-fill {
+  height: 100%;
+  width: 0;
+  background: var(--tsu-primary);
+  opacity: 0.78;
+}
+
+.sc-timer-fill.is-running {
+  animation: sc-progress-fill 7000ms linear forwards;
+}
+
+@keyframes sc-progress-fill {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+/* 轮播切换动效 */
+.sc-slide-enter-active,
+.sc-slide-leave-active {
+  transition: opacity 0.34s var(--ease-out), transform 0.38s var(--ease-out);
+}
+
+.sc-slide-enter-from {
+  opacity: 0;
+  transform: translateY(8px) scale(0.99);
+}
+
+.sc-slide-leave-to {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.99);
+}
+
+.sc-bg-fade-enter-active,
+.sc-bg-fade-leave-active {
+  transition: opacity 0.7s ease;
+}
+
+.sc-bg-fade-enter-from,
+.sc-bg-fade-leave-to {
+  opacity: 0;
+}
+
+@media (max-width: 860px) {
+  .sc-body {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+  }
+
+  .sc-queue-rail {
+    display: none;
+  }
+
+  .sc-poster-wrap {
+    height: 186px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sc-ambient-bg,
+  .sc-live-dot {
+    animation: none;
+  }
+}
+
 </style>

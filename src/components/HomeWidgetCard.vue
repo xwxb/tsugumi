@@ -18,11 +18,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  Dices,
   FolderPlus,
   GripVertical,
   Loader2,
   MessageSquare,
   Minus,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
   Sparkles,
@@ -36,6 +39,7 @@ import type {
   FeaturedSubject,
   TimelineEntry,
   TimelineFilterType,
+  UserCollectionItem,
 } from '~/types/bangumi'
 import {
   getWidgetManifest,
@@ -79,6 +83,7 @@ function clearLongPress() {
 }
 
 onUnmounted(() => {
+  stopWishTimer()
   clearLongPress()
 })
 
@@ -262,7 +267,191 @@ onMounted(() => {
   else if (props.widget.id === 'rankQuick' && !store.activeQuickRankItems.length) {
     store.loadQuickRank(store.quickRankChannel)
   }
+  else if (props.widget.id === 'wishSpotlight' && !store.activeWishList.length) {
+    store.loadUserWishList(store.wishChannel)
+  }
 })
+
+// =========================================================================
+// 「想看漫游」待机随机组件：1–3 槽位错峰自动轮换 + 一键开坑
+// =========================================================================
+const WISH_ROTATE_INTERVAL_MS = 8000
+const wishChannelTabs: Array<{ id: QuickRankChannel, label: string }> = [
+  { id: 'anime', label: '动画' },
+  { id: 'book', label: '书' },
+  { id: 'game', label: '游' },
+  { id: 'music', label: '音' },
+  { id: 'real', label: '三' },
+]
+
+const wishCountOverride = ref<1 | 2 | 3 | null>(null)
+const wishPaused = ref(false)
+const wishHovered = ref(false)
+const wishDisplayedIds = ref<string[]>([])
+const wishNextSlotCursor = ref(0)
+const wishProgressKey = ref(0)
+const wishStartingId = ref('')
+let wishTimer: ReturnType<typeof setInterval> | null = null
+
+const wishSlotCount = computed<1 | 2 | 3>(() => {
+  if (wishCountOverride.value)
+    return wishCountOverride.value
+  if (props.widget.size === 'third')
+    return 1
+  if (props.widget.size === 'half')
+    return 2
+  return 3
+})
+
+const wishDisplayedItems = computed<UserCollectionItem[]>(() => {
+  const pool = store.activeWishList
+  if (pool.length === 0)
+    return []
+  const byId = new Map(pool.map(it => [it.id, it]))
+  const resolved: UserCollectionItem[] = []
+  for (const id of wishDisplayedIds.value) {
+    const found = byId.get(id)
+    if (found)
+      resolved.push(found)
+  }
+  const targetLen = Math.min(wishSlotCount.value, pool.length)
+  if (resolved.length < targetLen) {
+    const used = new Set(resolved.map(r => r.id))
+    for (const it of pool) {
+      if (resolved.length >= targetLen)
+        break
+      if (!used.has(it.id)) {
+        used.add(it.id)
+        resolved.push(it)
+      }
+    }
+  }
+  return resolved.slice(0, targetLen)
+})
+
+const isWishAutoRotating = computed(() => {
+  return (
+    props.widget.id === 'wishSpotlight'
+    && store.activeWishList.length > wishSlotCount.value
+    && !wishPaused.value
+    && !wishHovered.value
+  )
+})
+
+function shuffleWishAll() {
+  const pool = store.activeWishList
+  if (pool.length === 0) {
+    wishDisplayedIds.value = []
+    return
+  }
+  const targetLen = Math.min(wishSlotCount.value, pool.length)
+  const copy = [...pool]
+  // Fisher-Yates shuffle
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[copy[i], copy[j]] = [copy[j], copy[i]]
+  }
+  // 尽量避开上一轮完全相同的首条
+  const prevFirst = wishDisplayedIds.value[0]
+  if (copy.length > targetLen && prevFirst && copy[0].id === prevFirst) {
+    ;[copy[0], copy[targetLen]] = [copy[targetLen], copy[0]]
+  }
+  wishDisplayedIds.value = copy.slice(0, targetLen).map(it => it.id)
+  wishNextSlotCursor.value = 0
+  wishProgressKey.value++
+}
+
+function rotateOneWishSlot() {
+  const pool = store.activeWishList
+  const current = wishDisplayedItems.value.map(it => it.id)
+  if (pool.length <= current.length || current.length === 0)
+    return
+  const slotIdx = wishNextSlotCursor.value % current.length
+  const currentSet = new Set(current)
+  const candidates = pool.filter(it => !currentSet.has(it.id))
+  if (candidates.length === 0)
+    return
+  const picked = candidates[Math.floor(Math.random() * candidates.length)]
+  const next = [...current]
+  next[slotIdx] = picked.id
+  wishDisplayedIds.value = next
+  wishNextSlotCursor.value = (slotIdx + 1) % current.length
+  wishProgressKey.value++
+}
+
+function stopWishTimer() {
+  if (wishTimer) {
+    clearInterval(wishTimer)
+    wishTimer = null
+  }
+}
+
+function restartWishTimer() {
+  stopWishTimer()
+  wishProgressKey.value++
+  if (!isWishAutoRotating.value)
+    return
+  wishTimer = setInterval(() => {
+    rotateOneWishSlot()
+  }, WISH_ROTATE_INTERVAL_MS)
+}
+
+async function handleStartWatchingWish(item: UserCollectionItem) {
+  if (wishStartingId.value)
+    return
+  wishStartingId.value = item.id
+  try {
+    const ok = await store.startWatchingFromWish(item)
+    if (ok) {
+      // 立即用想看池里的新条目补位
+      const current = wishDisplayedIds.value.filter(id => id !== item.id)
+      const used = new Set(current)
+      const replacement = store.activeWishList.find(it => !used.has(it.id))
+      if (replacement) {
+        current.push(replacement.id)
+      }
+      wishDisplayedIds.value = current
+      wishProgressKey.value++
+    }
+  }
+  finally {
+    wishStartingId.value = ''
+  }
+}
+
+watch(
+  [() => store.activeWishList, wishSlotCount],
+  ([list]) => {
+    if (props.widget.id !== 'wishSpotlight')
+      return
+    if (list.length === 0) {
+      wishDisplayedIds.value = []
+      return
+    }
+    const validIds = new Set(list.map(it => it.id))
+    const kept = wishDisplayedIds.value.filter(id => validIds.has(id))
+    const targetLen = Math.min(wishSlotCount.value, list.length)
+    if (kept.length !== targetLen) {
+      shuffleWishAll()
+    }
+  },
+  { immediate: true },
+)
+
+watch(
+  [isWishAutoRotating, () => store.wishChannel],
+  ([rotating]) => {
+    if (props.widget.id !== 'wishSpotlight')
+      return
+    if (rotating) {
+      restartWishTimer()
+    }
+    else {
+      stopWishTimer()
+    }
+  },
+  { immediate: true },
+)
 
 const groupTopics = computed(() => store.homeData?.groupTopics || [])
 const subjectTopics = computed(() => store.homeData?.subjectTopics || [])
@@ -643,6 +832,169 @@ function handleSmartLink(href: string, e?: MouseEvent) {
             <span v-if="tpc.replies > 0" class="reply-pill tsu-tabular">+{{ tpc.replies }}</span>
           </li>
         </ul>
+      </div>
+    </template>
+
+    <!-- 2.5 想看漫游（待机动态随机 1–3 部想看作品） -->
+    <template v-else-if="widget.id === 'wishSpotlight'">
+      <header class="widget-head has-grip-pad">
+        <a
+          v-if="store.activeUser.id || store.isDevMock"
+          :href="`/${store.wishChannel}/list/${encodeURIComponent(store.activeUser.id || (store.isDevMock ? 'tsugumi_dev' : ''))}/wish`"
+          class="widget-title wish-title-link"
+          title="查看完整「想看」列表"
+          @click="handleSmartLink(`/${store.wishChannel}/list/${encodeURIComponent(store.activeUser.id || (store.isDevMock ? 'tsugumi_dev' : ''))}/wish`, $event)"
+        >
+          <span class="wish-live-dot" :class="{ 'is-paused': !isWishAutoRotating }" />
+          <span>想看漫游</span>
+        </a>
+        <span v-else class="widget-title">想看漫游</span>
+
+        <div class="mini-pills wish-head-ctrls">
+          <button
+            v-for="ch in wishChannelTabs"
+            :key="ch.id"
+            type="button"
+            class="tiny-pill"
+            :class="{ 'is-active': store.wishChannel === ch.id }"
+            @click="store.loadUserWishList(ch.id)"
+          >
+            {{ ch.label }}
+          </button>
+
+          <div class="wish-count-seg" role="group" aria-label="随机展示数量">
+            <button
+              v-for="n in ([1, 2, 3] as const)"
+              :key="n"
+              type="button"
+              class="wish-cnt-btn tsu-tabular"
+              :class="{ 'is-active': wishSlotCount === n }"
+              :title="`同时展示 ${n} 部随机想看`"
+              @click="wishCountOverride = n"
+            >
+              {{ n }}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="tiny-icon-btn"
+            :title="wishPaused ? '继续待机自动随机' : '暂停待机自动随机'"
+            @click="wishPaused = !wishPaused"
+          >
+            <Play v-if="wishPaused" :size="11" />
+            <Pause v-else :size="11" />
+          </button>
+          <button
+            type="button"
+            class="tiny-icon-btn"
+            title="立即随机换一批"
+            @click="shuffleWishAll(); restartWishTimer()"
+          >
+            <Loader2 v-if="store.wishLoading" :size="12" class="spin" />
+            <Dices v-else :size="12" />
+          </button>
+        </div>
+      </header>
+
+      <div v-if="store.wishLoading && store.activeWishList.length === 0" class="widget-empty">
+        正在翻找你的「想看」清单...
+      </div>
+      <div v-else-if="store.wishError && store.activeWishList.length === 0" class="widget-empty">
+        {{ store.wishError }}
+      </div>
+      <div v-else-if="wishDisplayedItems.length === 0" class="widget-empty">
+        当前频道暂无「想看」条目，去发现页囤几部吧
+      </div>
+
+      <div
+        v-else
+        class="wish-stage"
+        :class="`is-slots-${wishDisplayedItems.length}`"
+        @mouseenter="wishHovered = true"
+        @mouseleave="wishHovered = false"
+      >
+        <div
+          v-for="(item, slotIdx) in wishDisplayedItems"
+          :key="`slot_${slotIdx}`"
+          class="wish-slot"
+          :class="{ 'is-next-swap': isWishAutoRotating && (wishNextSlotCursor % wishDisplayedItems.length) === slotIdx }"
+        >
+          <Transition name="wish-swap" mode="out-in">
+            <article
+              :key="item.id"
+              class="wish-card"
+              @click="!store.widgetEditMode && store.navigateTo(`/subject/${item.id}`)"
+            >
+              <!-- 单槽位聚焦时呈现柔和封面氛围光 -->
+              <img
+                v-if="wishDisplayedItems.length === 1 && item.cover"
+                :src="item.cover"
+                alt=""
+                class="wish-card-ambient"
+                aria-hidden="true"
+              >
+
+              <div class="wish-poster-box">
+                <img v-if="item.cover" :src="item.cover" :alt="item.title" loading="lazy">
+                <div v-else class="wish-poster-ph">
+                  {{ item.title.slice(0, 1) }}
+                </div>
+              </div>
+
+              <div class="wish-meta">
+                <h4 class="wish-name" :title="item.title">
+                  {{ item.title }}
+                </h4>
+                <p v-if="item.subtitle && item.subtitle !== item.title" class="wish-sub">
+                  {{ item.subtitle }}
+                </p>
+                <p v-else-if="item.infoParts.length" class="wish-sub">
+                  {{ item.infoParts.slice(0, 2).join(' · ') }}
+                </p>
+
+                <p v-if="item.comment" class="wish-note">
+                  「{{ item.comment }}」
+                </p>
+
+                <div v-if="item.tags.length > 0" class="wish-tags">
+                  <span v-for="t in item.tags.slice(0, 3)" :key="t" class="wish-tag">#{{ t }}</span>
+                </div>
+
+                <div class="wish-card-actions" @click.stop>
+                  <button
+                    type="button"
+                    class="wish-start-btn tsu-pressable"
+                    :disabled="wishStartingId === item.id"
+                    title="移入「在看」立即开坑"
+                    @click="handleStartWatchingWish(item)"
+                  >
+                    <Loader2 v-if="wishStartingId === item.id" :size="11" class="spin" />
+                    <Play v-else :size="11" />
+                    <span>{{ wishStartingId === item.id ? '处理中' : '开坑' }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="wish-open-btn tsu-pressable"
+                    @click="store.navigateTo(`/subject/${item.id}`)"
+                  >
+                    <span>详情</span>
+                    <ArrowUpRight :size="11" />
+                  </button>
+                </div>
+              </div>
+            </article>
+          </Transition>
+
+          <!-- 下一个将要随机轮换的槽位底部呼吸进度细条 -->
+          <div
+            v-if="isWishAutoRotating && (wishNextSlotCursor % wishDisplayedItems.length) === slotIdx"
+            class="wish-slot-timer"
+            aria-hidden="true"
+          >
+            <i :key="wishProgressKey" />
+          </div>
+        </div>
       </div>
     </template>
 
@@ -2366,4 +2718,339 @@ function handleSmartLink(href: string, e?: MouseEvent) {
 .ann-title:hover {
   color: var(--tsu-primary);
 }
+
+/* ===================================================================== */
+/* 「想看漫游」待机动态随机组件 (wishSpotlight)                           */
+/* ===================================================================== */
+.wish-title-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.wish-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tsu-primary);
+  box-shadow: 0 0 0 3px var(--tsu-primary-soft);
+  animation: wish-breathe 2.4s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+.wish-live-dot.is-paused {
+  animation: none;
+  opacity: 0.4;
+  box-shadow: none;
+}
+
+@keyframes wish-breathe {
+  0%, 100% {
+    opacity: 0.5;
+    transform: scale(0.88);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.14);
+  }
+}
+
+.wish-head-ctrls {
+  flex-wrap: wrap;
+}
+
+.wish-count-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-surface-subtle);
+  border: 1px solid var(--tsu-border);
+  gap: 1px;
+}
+
+.wish-cnt-btn {
+  width: 20px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 640;
+  color: var(--tsu-text-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.wish-cnt-btn.is-active {
+  background: var(--tsu-primary);
+  color: #ffffff;
+}
+
+.wish-stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  gap: 10px;
+  padding-top: 2px;
+  overflow: hidden;
+}
+
+.wish-stage.is-slots-1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.wish-stage.is-slots-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.wish-stage.is-slots-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.wish-slot {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  border: 1px solid var(--tsu-border);
+  background: var(--tsu-surface-subtle);
+  overflow: hidden;
+  transition: border-color 0.2s ease;
+}
+
+.wish-slot:hover {
+  border-color: color-mix(in srgb, var(--tsu-primary) 45%, var(--tsu-border));
+}
+
+.wish-card {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.wish-stage.is-slots-1 .wish-card {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+}
+
+.wish-card-ambient {
+  position: absolute;
+  inset: -18px;
+  width: calc(100% + 36px);
+  height: calc(100% + 36px);
+  object-fit: cover;
+  filter: blur(36px) saturate(1.4);
+  opacity: 0.16;
+  pointer-events: none;
+}
+
+.wish-poster-box {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-height: 152px;
+  aspect-ratio: 2 / 2.82;
+  align-self: center;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--tsu-surface);
+  border: 1px solid color-mix(in srgb, var(--tsu-border) 75%, transparent);
+  flex-shrink: 0;
+}
+
+.wish-stage.is-slots-1 .wish-poster-box {
+  width: auto;
+  height: 224px;
+  max-height: 100%;
+  box-shadow: 0 12px 26px -10px rgba(0, 0, 0, 0.32);
+}
+
+.wish-poster-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.wish-poster-ph {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--tsu-text-3);
+}
+
+.wish-meta {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wish-name {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.32;
+  color: var(--tsu-text-1);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.wish-stage.is-slots-1 .wish-name {
+  font-size: 16.5px;
+}
+
+.wish-sub {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--tsu-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wish-note {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--tsu-text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.wish-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.wish-tag {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--tsu-surface) 85%, transparent);
+  color: var(--tsu-text-3);
+  font-size: 10.5px;
+}
+
+.wish-card-actions {
+  margin-top: auto;
+  padding-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wish-start-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  background: var(--tsu-primary);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 660;
+}
+
+.wish-start-btn:disabled {
+  opacity: 0.6;
+}
+
+.wish-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--tsu-surface) 88%, transparent);
+  border: 1px solid var(--tsu-border);
+  color: var(--tsu-text-2);
+  font-size: 11px;
+}
+
+.wish-open-btn:hover {
+  color: var(--tsu-primary-ink);
+  border-color: var(--tsu-primary);
+}
+
+.wish-slot-timer {
+  height: 2px;
+  background: color-mix(in srgb, var(--tsu-border) 50%, transparent);
+  overflow: hidden;
+}
+
+.wish-slot-timer i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--tsu-primary);
+  opacity: 0.72;
+  animation: wish-slot-fill 8000ms linear forwards;
+}
+
+@keyframes wish-slot-fill {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+.wish-swap-enter-active,
+.wish-swap-leave-active {
+  transition: opacity 0.36s var(--ease-out), transform 0.4s var(--ease-out), filter 0.36s ease;
+}
+
+.wish-swap-enter-from {
+  opacity: 0;
+  transform: translateY(10px) scale(0.97);
+  filter: blur(3px);
+}
+
+.wish-swap-leave-to {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.97);
+  filter: blur(2px);
+}
+
+@media (max-width: 720px) {
+  .wish-stage.is-slots-2,
+  .wish-stage.is-slots-3 {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wish-live-dot {
+    animation: none;
+  }
+}
+
 </style>

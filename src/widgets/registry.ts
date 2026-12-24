@@ -9,6 +9,7 @@
 
 export type WidgetId =
   | 'pinFolder'
+  | 'wishSpotlight'
   | 'groupTopics'
   | 'subjectTopics'
   | 'myTimeline'
@@ -81,6 +82,15 @@ export const PRESET_WIDGET_REGISTRY: WidgetManifest[] = [
     parserLabel: '异步解析 · 时间胶囊',
     supportedSizes: ['third', 'half', 'full'],
     defaultSize: 'third',
+    defaultEnabled: true,
+  },
+  {
+    id: 'wishSpotlight',
+    name: '想看漫游',
+    desc: '待机态定时随机轮换 1–3 部你的「想看」囤货，支持随时换一批与一键开坑',
+    parserLabel: '异步解析 · 个人想看',
+    supportedSizes: ['third', 'half', 'two-thirds', 'full'],
+    defaultSize: 'half',
     defaultEnabled: true,
   },
   {

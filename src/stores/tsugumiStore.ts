@@ -114,7 +114,7 @@ const HISTORY_STORAGE_KEY = 'tsugumi:history:v2'
 const PIN_GROUPS_STORAGE_KEY = 'tsugumi:pin-groups:v1'
 const MAX_HISTORY_ITEMS = 10
 
-export type WatchingLayoutMode = 'poster' | 'compact'
+export type WatchingLayoutMode = 'poster' | 'compact' | 'carousel'
 export type RandomEntryPosition = 'first' | 'hidden'
 export type BrowserLayoutMode = 'cards' | 'rows' | 'grid' | 'compact'
 export type UserCollectionLayoutMode = 'list' | 'grid' | 'compact'
@@ -221,7 +221,7 @@ function loadPersistedSettings(): PersistedSettings {
           customHex: legacy.customHex || defaults.customHex,
           harmonyMode: legacy.harmonyMode || defaults.harmonyMode,
           lastLinger: legacy.lastLinger || null,
-          watchingLayout: legacy.watchingLayout === 'compact' ? 'compact' : 'poster',
+          watchingLayout: legacy.watchingLayout === 'compact' ? 'compact' : (legacy.watchingLayout === 'carousel' ? 'carousel' : 'poster'),
           randomEntryPos: legacy.randomEntryPos === 'hidden' ? 'hidden' : 'first',
           browserLayout: (legacy.browserLayout === 'grid' || legacy.browserLayout === 'compact')
             ? legacy.browserLayout
@@ -414,6 +414,12 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
   // 频道高分榜预设组件状态（复用 browserCache）
   const quickRankChannel = ref<QuickRankChannel>('anime')
   const quickRankLoading = ref(false)
+
+  // 「想看漫游」待机随机组件数据缓存（按频道缓存用户 `/list/:uid/wish` 条目）
+  const wishChannel = ref<QuickRankChannel>('anime')
+  const wishCache = ref<Partial<Record<QuickRankChannel, UserCollectionItem[]>>>({})
+  const wishLoading = ref(false)
+  const wishError = ref('')
 
   const toasts = ref<ToastMessage[]>([])
   let toastSeq = 1
@@ -626,6 +632,10 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
   const activeQuickRankItems = computed<BrowserSubjectItem[]>(() => {
     const url = `/${quickRankChannel.value}/browser?sort=rank`
     return browserCache.value[url]?.items || []
+  })
+
+  const activeWishList = computed<UserCollectionItem[]>(() => {
+    return wishCache.value[wishChannel.value] || []
   })
 
   function isWidgetInstalled(id: WidgetId): boolean {
@@ -931,6 +941,175 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     }
   }
 
+  const DEV_MOCK_WISH_ITEMS: UserCollectionItem[] = [
+    {
+      id: '328609',
+      title: '孤独摇滚！',
+      subtitle: 'ぼっち・ざ・ろっく！',
+      cover: 'https://lain.bgm.tv/pic/cover/l/e2/e7/328609_2E222.jpg',
+      info: '12话 / 2022年10月8日 / 斎藤圭一郎',
+      infoParts: ['12话', '2022年10月8日', '斎藤圭一郎'],
+      myStars: 0,
+      collectedAt: '2026-08-12',
+      tags: ['音乐', 'CloverWorks', '芳文社'],
+      comment: '听说演出非常有创意，找个周末一口气补完',
+      canEdit: true,
+    },
+    {
+      id: '364450',
+      title: '迷宫饭',
+      subtitle: 'ダンジョン飯',
+      cover: 'https://lain.bgm.tv/pic/cover/l/89/5d/364450_c9d99.jpg',
+      info: '24话 / 2024年1月4日 / 宮島善博',
+      infoParts: ['24话', '2024年1月4日', '宮島善博'],
+      myStars: 0,
+      collectedAt: '2026-07-03',
+      tags: ['奇幻', 'TRIGGER', '美食'],
+      comment: '扳机社+九井谅子，先囤着配饭看',
+      canEdit: true,
+    },
+    {
+      id: '253',
+      title: '星际牛仔',
+      subtitle: 'カウボーイビバップ',
+      cover: 'https://lain.bgm.tv/pic/cover/l/c2/4c/253_t3XWb.jpg',
+      info: '26话 / 1998年4月3日 / 渡辺信一郎',
+      infoParts: ['26话', '1998年4月3日', '渡辺信一郎'],
+      myStars: 0,
+      collectedAt: '2026-05-18',
+      tags: ['科幻', '爵士', '经典'],
+      comment: '补番清单常驻嘉宾',
+      canEdit: true,
+    },
+    {
+      id: '211567',
+      title: '少女终末旅行',
+      subtitle: '少女終末旅行',
+      cover: 'https://lain.bgm.tv/pic/cover/l/00/57/211567_81811.jpg',
+      info: '12话 / 2017年10月6日 / 尾崎隆晴',
+      infoParts: ['12话', '2017年10月6日', '尾崎隆晴'],
+      myStars: 0,
+      collectedAt: '2026-04-21',
+      tags: ['末世', '公路片', '治愈'],
+      comment: '适合雨天晚上静静看',
+      canEdit: true,
+    },
+    {
+      id: '10380',
+      title: '命运石之门',
+      subtitle: 'STEINS;GATE',
+      cover: 'https://lain.bgm.tv/pic/cover/l/a9/79/10380_YwP4R.jpg',
+      info: '24话 / 2011年4月5日 / 佐藤卓哉',
+      infoParts: ['24话', '2011年4月5日', '佐藤卓哉'],
+      myStars: 0,
+      collectedAt: '2026-03-09',
+      tags: ['悬疑', '科幻'],
+      comment: '',
+      canEdit: true,
+    },
+  ]
+
+  /**
+   * 异步拉取并缓存当前登录用户的「想看」清单 (`/{channel}/list/:uid/wish`)，供「想看漫游」待机随机组件消费
+   */
+  async function loadUserWishList(channel: QuickRankChannel = wishChannel.value, force = false) {
+    wishChannel.value = channel
+    if (isDevMock.value) {
+      wishCache.value = {
+        ...wishCache.value,
+        [channel]: [...DEV_MOCK_WISH_ITEMS],
+      }
+      wishError.value = ''
+      return
+    }
+    const uid = activeUser.value.id
+    if (!uid) {
+      wishError.value = '登录后即可漫游你的「想看」清单'
+      return
+    }
+    if (!force && (wishCache.value[channel]?.length || 0) > 0) {
+      wishError.value = ''
+      return
+    }
+    wishLoading.value = true
+    wishError.value = ''
+    try {
+      const url1 = `/${channel}/list/${encodeURIComponent(uid)}/wish`
+      const doc1 = await fetchSameOriginDocument(url1)
+      const parsed1 = parseUserPage(doc1, url1)
+      const collected = [...parsed1.collection.items]
+
+      // 若存在第二页，静默补拉一页以丰富随机抽选池（上限约 48 部）
+      if (parsed1.pagination.nextHref && collected.length > 0 && collected.length <= 24) {
+        try {
+          const doc2 = await fetchSameOriginDocument(parsed1.pagination.nextHref)
+          const parsed2 = parseUserPage(doc2, parsed1.pagination.nextHref)
+          const seen = new Set(collected.map(it => it.id))
+          for (const it of parsed2.collection.items) {
+            if (!seen.has(it.id)) {
+              seen.add(it.id)
+              collected.push(it)
+            }
+          }
+        }
+        catch {
+          // 忽略第二页拉取失败，保留第一页结果
+        }
+      }
+
+      wishCache.value = {
+        ...wishCache.value,
+        [channel]: collected,
+      }
+    }
+    catch (err: any) {
+      wishError.value = `想看列表读取失败 (${err?.message || 'network'})`
+    }
+    finally {
+      wishLoading.value = false
+    }
+  }
+
+  /**
+   * 一键从「想看漫游」开坑：将条目状态切换为「在看」(`interest = '3'`)
+   */
+  async function startWatchingFromWish(item: UserCollectionItem): Promise<boolean> {
+    const ch = wishChannel.value
+    const list = wishCache.value[ch]
+    const idx = list ? list.findIndex(it => it.id === item.id) : -1
+    if (list && idx >= 0) {
+      list.splice(idx, 1)
+    }
+
+    if (isDevMock.value) {
+      pushToast(`已开坑《${item.title}》，移入「在看」`, 'success')
+      return true
+    }
+
+    try {
+      await updateSubjectCollection(
+        item.id,
+        {
+          interest: '3',
+          rating: item.myStars || 0,
+          tags: item.tags.join(' '),
+          comment: item.comment || '',
+          privacy: false,
+        },
+        activeUser.value.gh,
+      )
+      pushToast(`已开坑《${item.title}》，移入「在看」`, 'success')
+      return true
+    }
+    catch (err: any) {
+      if (list && idx >= 0) {
+        list.splice(idx, 0, item)
+      }
+      pushToast(`开坑失败：${err?.message || '未知错误'}`, 'error')
+      return false
+    }
+  }
+
   function activateWidgetData(id: WidgetId) {
     if (id === 'myTimeline' && (activeUser.value.id || isDevMock.value)) {
       if (!myTimelineCache.value[myTimelineFilter.value]?.length) {
@@ -942,6 +1121,11 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     }
     else if (id === 'rankQuick') {
       loadQuickRank(quickRankChannel.value)
+    }
+    else if (id === 'wishSpotlight' && (activeUser.value.id || isDevMock.value)) {
+      if (!wishCache.value[wishChannel.value]?.length) {
+        loadUserWishList(wishChannel.value)
+      }
     }
   }
 
@@ -2811,6 +2995,11 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     quickRankChannel,
     quickRankLoading,
     activeQuickRankItems,
+    wishChannel,
+    wishCache,
+    wishLoading,
+    wishError,
+    activeWishList,
     commentExhaustedMap,
     toasts,
     syncDocumentFlags,
@@ -2830,6 +3019,8 @@ export const useTsugumiStore = defineStore('tsugumi', () => {
     enrichHomeCalendarIfNeeded,
     enrichHomeFeaturedIfNeeded,
     loadQuickRank,
+    loadUserWishList,
+    startWatchingFromWish,
     loadChannelRankPreview,
     loadRakuenStream,
     loadRakuenReaderTarget,
